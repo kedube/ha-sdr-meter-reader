@@ -1,0 +1,99 @@
+![An electric, a gas and a water meter next to the app's page in Home Assistant, which shows the same readings](docs/images/hero.webp)
+
+# SDR Meter Reader for Home Assistant
+
+Many utility meters broadcast their reading by radio. This Home Assistant app turns an
+Airspy Mini on a USB port of your Raspberry Pi into a receiver for them, and makes your
+electric, gas, water and heat meters devices in Home Assistant.
+
+It is the [ESP32 SDR Meter Reader](https://github.com/kedube/esp32-sdr-meter) without the
+ESP32: the same decoders, the same page and the same sensors, on the computer that you
+already have.
+
+- **Nothing to wire up.** Plug in the Airspy. It only listens, and needs no cloud service
+  or account with your utility.
+- **Finds your meter by its reading.** Type the number your meter shows, and the page picks
+  it out of all the meters it hears.
+- **Nothing to configure for MQTT.** It uses Home Assistant's own broker.
+- **Each meter is a device of its own**, ready for the Energy dashboard.
+- **Tunes itself.** It finds the frequency and gain where your meters are heard best, and
+  helps you find the best place for the antenna.
+
+> **Status: new, testers wanted.** The decoders are those of the ESP32 firmware, which has
+> read real meters. The app around them has only been tested with a simulated Airspy and
+> made-up radio signals so far, not with a real one on a Raspberry Pi. If you try it, please
+> [tell how it went](https://github.com/kedube/ha-sdr-meter-reader/issues), also if it works.
+> The meters and readings in the picture above are made up.
+
+## What you need
+
+- Home Assistant OS on a 64-bit computer, such as a Raspberry Pi 4 or 5 or a mini PC
+- An Airspy Mini (an Airspy R2 should work, too)
+- An antenna for about 915 MHz, or 868 MHz in Europe
+- The app **Mosquitto broker**, or another MQTT broker
+
+## Install
+
+[![Add this repository to your Home Assistant.](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fkedube%2Fha-sdr-meter-reader)
+
+1. Press the button, or go to **Settings → Apps → App store**, choose **Repositories** in
+   the **⋮** menu, and add `https://github.com/kedube/ha-sdr-meter-reader`.
+2. Install **SDR Meter Reader** and start it. Home Assistant builds it on your computer,
+   which can take several minutes on a Raspberry Pi.
+3. Plug in the Airspy with its antenna, and open **Meters** in the sidebar.
+
+The [documentation](sdr_meter_reader/DOCS.md) has the rest: finding your meters, moving over
+from the ESP32, reception and problems.
+
+## Which meters work?
+
+| Where | Meters |
+| --- | --- |
+| North America | Itron with SCM, SCM+, IDM or NetIDM, and Neptune with R900. Badger ORION as a beta. |
+| Europe (beta) | Wireless M-Bus on 868.95 MHz, modes T1 and C1. Encrypted ones need their key. |
+
+It cannot read most "smart grid" mesh electric meters, Sensus FlexNet, Landis+Gyr Gridstream,
+cellular meters or LoRaWAN. More under
+[Will it work with my meters?](https://github.com/kedube/esp32-sdr-meter#will-it-work-with-my-meters)
+
+## For developers
+
+| Folder | What is there |
+| --- | --- |
+| `sdr_meter_reader` | The app as Home Assistant builds it |
+| `sdr_meter_reader/src/app` | The Linux part: USB, MQTT, web server, settings |
+| `sdr_meter_reader/src/page` | The web page |
+| `sdr_meter_reader/src/upstream` | Decoders and meter logic, copied from the ESP32 firmware. Change them there. |
+| `sdr_meter_reader/src/compat` | The few ESP-IDF functions that those need, for Linux |
+| `sdr_meter_reader/test` | Tests of the whole program with made-up signals and a real MQTT broker |
+
+Run all tests:
+
+```sh
+docker build --target test sdr_meter_reader
+```
+
+Take over a new version of the decoders:
+
+```sh
+tools/sync_upstream.py --ref main
+```
+
+### Releases
+
+GitHub tests every push to `main` on both kinds of processor. To publish a version, open
+**Actions**, **Release**, press **Run workflow** and choose:
+
+| | Example |
+| --- | --- |
+| **minor** | 0.01 → 0.02, and 0.99 → 1.00 |
+| **major** | 0.42 → 1.00 |
+
+If the tests pass, it sets the version in `config.yaml`, adds the tag and publishes the release.
+Home Assistant then offers the update. What is new comes from `## Unreleased` at the top of
+[CHANGELOG.md](sdr_meter_reader/CHANGELOG.md) if you add that, or else from the titles of the
+commits since the last version.
+
+## License
+
+[Apache-2.0](LICENSE). See also the [third-party notices](THIRD_PARTY_NOTICES.md).

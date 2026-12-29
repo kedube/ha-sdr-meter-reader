@@ -1,0 +1,1820 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Meter Reader</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%232467e6'/%3E%3Cpath d='M6 22.5a11.5 11.5 0 1 1 20 0' fill='none' stroke='%23fff' stroke-width='3' stroke-linecap='round'/%3E%3Cpath d='M23.5 10.5 18.2 19.8a2.9 2.9 0 1 1-4.4-3.8Z' fill='%23fff'/%3E%3C/svg%3E">
+<script>
+// Runs first, so the page never flashes in the wrong colors.
+const darkDevice = matchMedia("(prefers-color-scheme:dark)");
+// Home Assistant's own page uses the same storage. If it is blocked, everything lasts until the page is closed.
+const kept = key => { try { return localStorage["sdrmeter-" + key] || ""; } catch (e) { return ""; } };
+const keep = (key, value) => { try { localStorage["sdrmeter-" + key] = value; } catch (e) { /* see above */ } };
+let theme = kept("theme") || "auto";
+/* Whether the page of Home Assistant around this one is dark. */
+function darkAround() {
+  try {
+    const { dark } = JSON.parse(localStorage.selectedTheme);
+    if (typeof dark === "boolean") return dark;
+  } catch (e) { /* it follows the device, too */ }
+  return darkDevice.matches;
+}
+const isDark = () => theme === "auto" ? darkAround() : theme === "dark";
+function drawTheme() {
+  document.documentElement.dataset.theme = isDark() ? "dark" : "light";
+}
+drawTheme();
+</script>
+<style>
+:root{color-scheme:light;--bg:#f3f6fb;--panel:#fff;--ink:#112039;--muted:#586982;--soft:#f5f7fb;--line:#dfe6ef;--guide:#e3eaf3;--edge:#cbd5e3;--blue:#215dd9;--active:#eaf1ff;--action:#215dd9;
+--ok:#097458;--green:#12a87a;--amber:#99500a;--wash:#fff2da;--rim:#f4d69f;--bad:#b3261e;--bad-wash:#fdecea;--bad-rim:#f3c2bd;--shadow:0 2px 3px #24375706,0 5px 13px #24375704;
+--electric:#f2a615;--gas:#fc7453;--water:#438ef5;--heat:#c0389a;--allocator:#1ba38a;--other:#8a9ab1;--electric-ink:#af6800;--gas-ink:#d74723;--water-ink:#206ade;--heat-ink:#a02680;--allocator-ink:#0d7a66;--other-ink:#586982;
+--arrow:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23586982' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E")}
+[data-theme=dark]{color-scheme:dark;--bg:#0d1421;--panel:#172234;--ink:#f1f5fe;--muted:#a8b9d0;--soft:#202e44;--line:#2a3950;--guide:#304058;--edge:#3a4c68;--blue:#8bb5ff;--active:#273f63;--action:#245eda;
+--ok:#68debb;--green:#47ce9d;--amber:#ffca7b;--wash:#422e1b;--rim:#604425;--bad:#ff9d94;--bad-wash:#43211f;--bad-rim:#6b3430;--shadow:0 4px 14px #0001;
+--electric:#ffbb41;--gas:#ff8565;--water:#5da5ff;--heat:#ee7cc8;--allocator:#4fcdb4;--electric-ink:var(--electric);--gas-ink:var(--gas);--water-ink:var(--water);--heat-ink:var(--heat);--allocator-ink:var(--allocator);--other-ink:var(--muted);
+--arrow:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a8b9d0' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E")}
+*{box-sizing:border-box}[hidden]{display:none!important}
+html{scroll-padding:100px 0;-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased}
+button,a,select,summary{-webkit-tap-highlight-color:transparent}
+.wrap{width:min(1104px,93%);margin:0 auto}main{padding-bottom:44px}
+h1,h2,h3{margin:0;overflow-wrap:anywhere}h1{font-size:29px;line-height:1.22;letter-spacing:-1px;font-weight:700}h2{font-size:18px;line-height:1.3;letter-spacing:-.42px;font-weight:650}
+p{margin:0 0 14px;color:var(--muted)}p:empty{display:none}
+.dim{color:var(--muted)}.small{font-size:13px}.ok{color:var(--ok)}.warn{color:var(--amber)}.bad{color:var(--bad)}.num{font-variant-numeric:tabular-nums}
+.icon{width:19px;height:19px;flex:none;fill:none;stroke:currentColor;stroke-width:1.85;stroke-linecap:round;stroke-linejoin:round}
+:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+
+/* header; on phones the tabs are a bar at the bottom */
+header{position:sticky;top:0;z-index:5;background:var(--panel);border-bottom:1px solid var(--line)}
+.top{display:flex;align-items:center;justify-content:space-between;gap:16px;height:74px}
+.brand{display:flex;align-items:center;gap:10px;color:inherit;text-decoration:none;font-size:20px;letter-spacing:-.72px;font-weight:720;white-space:nowrap}
+.mark{display:grid;place-items:center;width:36px;height:36px;border-radius:11px;background:linear-gradient(150deg,#418aff,#174dd6);box-shadow:inset 0 1px 2px #ffffff42,0 2px 4px #1d5eda1c}.mark svg{width:28px}
+nav{display:flex;height:100%;gap:clamp(18px,2.8vw,40px)}
+nav a{position:relative;display:flex;align-items:center;gap:7px;height:100%;color:var(--muted);text-decoration:none;font-size:14px;font-weight:600}
+nav a:hover,nav a[aria-current]{color:var(--blue)}
+nav a[aria-current]::after{content:"";position:absolute;inset:auto 0 -1px;height:3px;background:var(--blue);border-radius:3px 3px 0 0}
+.right{display:flex;align-items:center;gap:19px}
+.online{color:inherit;text-decoration:none;white-space:nowrap}
+.chip{display:flex;align-items:center;gap:10px;font-size:13px;font-weight:550;color:var(--muted)}
+.chip::before{content:"";flex:none;width:8px;height:8px;border-radius:50%;background:currentColor;box-shadow:0 0 0 4px color-mix(in srgb,currentColor 14%,transparent)}
+.chip.ok{color:var(--ink)}.chip.ok::before{color:var(--green)}.chip.warn{color:var(--amber)}
+#theme-switch{width:38px;min-height:38px;padding:0;justify-content:center}
+
+/* building blocks */
+.panel,dialog{min-width:0;border:1px solid var(--line);border-radius:18px;background:var(--panel);box-shadow:var(--shadow)}
+.block{padding:24px}.block>h2{margin-bottom:14px;font-size:20px}.block p,.block dl,.block table{font-size:14px}.block>:last-child{margin-bottom:0}
+.columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;align-items:start}.stack>*+*,.below{margin-top:20px}
+.heading{display:flex;align-items:center;justify-content:space-between;gap:14px;min-height:40px;margin:30px 0 21px}
+.row{display:flex;align-items:center;gap:12px}.grow{flex:1;min-width:0}
+.search+p,table+p{margin:14px 0}.block>.search+p{margin-bottom:8px}.nowrap{white-space:nowrap}
+.list{list-style:none;margin:0;padding:0}.list>li{padding:13px 0;border-top:1px solid var(--line)}.list>li:first-child{border-top:0;padding-top:4px}.list>li:last-child{padding-bottom:0}
+.tools{display:flex;flex-wrap:wrap;align-items:center;gap:10px 12px;margin-top:16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:14px;align-items:start}
+dl{display:grid;grid-template-columns:max-content 1fr;gap:11px 24px;margin:0;font-size:14px}dt{color:var(--muted)}dd{margin:0;overflow-wrap:anywhere}
+.kind{display:grid;place-items:center;flex:none;width:36px;height:36px;border-radius:11px;color:var(--tone);background:color-mix(in srgb,var(--c) 15%,transparent)}
+.kind .icon{width:22px;height:22px;stroke-width:2;fill:color-mix(in srgb,var(--c) 16%,transparent)}
+.electric{--c:var(--electric);--tone:var(--electric-ink)}.gas{--c:var(--gas);--tone:var(--gas-ink)}.water{--c:var(--water);--tone:var(--water-ink)}.heat{--c:var(--heat);--tone:var(--heat-ink)}.allocator{--c:var(--allocator);--tone:var(--allocator-ink)}.other{--c:var(--other);--tone:var(--other-ink)}
+.signal{display:inline-flex;align-items:flex-end;gap:2px;height:14px;color:var(--muted)}.signal i{width:3px;border-radius:1px;background:currentColor}
+.signal i:nth-child(1){height:5px}.signal i:nth-child(2){height:8px}.signal i:nth-child(3){height:11px}.signal i:nth-child(4){height:14px}
+.signal .off{background:var(--line)}
+#health,#start{margin-bottom:20px}#health{border-color:var(--rim)}
+.step{display:grid;place-items:center;flex:none;width:28px;height:28px;border-radius:50%;border:2px solid var(--line);font-weight:600;font-size:13px;color:var(--muted)}
+.step.done{background:color-mix(in srgb,var(--green) 16%,transparent);border-color:transparent;color:var(--ok)}
+
+/* controls */
+input,select,button,.button{font:inherit;color:inherit}
+label{display:block;color:var(--muted);font-size:13.5px}
+input,select,textarea{display:block;width:100%;min-height:44px;margin-top:5px;padding:8px 13px;border:1px solid var(--edge);border-radius:9px;background:var(--soft);color:var(--ink);font-size:15px}
+select{appearance:none;-webkit-appearance:none;padding-right:36px;background-image:var(--arrow);background-repeat:no-repeat;background-position:right 11px center;background-size:18px;text-overflow:ellipsis}
+input:focus-visible,select:focus-visible,textarea:focus-visible{outline-width:2px;outline-offset:0}
+textarea{font:13px/1.4 ui-monospace,Menlo,Consolas,monospace;resize:vertical}
+option{background:var(--panel)}::placeholder{color:var(--muted);opacity:.85}
+input[type=checkbox]{display:inline-block;width:18px;min-height:18px;height:18px;margin:0 9px 0 0;vertical-align:-3px;accent-color:var(--action)}
+input[type=range]{appearance:none;-webkit-appearance:none;padding:0;border:0;background:none;--rail:linear-gradient(var(--blue),var(--blue)) 0/var(--at) 100% no-repeat,color-mix(in srgb,var(--blue) 18%,transparent);cursor:pointer}
+input[type=range]::-webkit-slider-runnable-track{height:8px;border-radius:5px;background:var(--rail)}
+input[type=range]::-moz-range-track{height:8px;border-radius:5px;background:var(--rail)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24px;margin-top:-8px;border-radius:50%;border:3px solid var(--blue);background:#fff}
+input[type=range]::-moz-range-thumb{box-sizing:border-box;width:24px;height:24px;border-radius:50%;border:3px solid var(--blue);background:#fff}
+::file-selector-button{font:inherit;font-size:14px;color:inherit;margin-right:12px;padding:3px 12px;border:1px solid var(--line);border-radius:7px;background:var(--panel);cursor:pointer}
+.check{align-self:center;color:var(--ink);font-size:14px}
+button,.button{display:inline-flex;align-items:center;gap:8px;min-height:42px;padding:6px 15px;border:1px solid var(--line);border-radius:9px;background:var(--panel);font-size:14px;font-weight:550;text-decoration:none;cursor:pointer}
+button:hover,.button:hover{background:var(--active);color:var(--blue)}button:disabled{opacity:.55;color:inherit;background:var(--panel);cursor:default}
+.main{border-color:transparent;background:var(--action);color:#fff}.main:hover{background:var(--action);color:#fff;filter:brightness(1.1)}.main:disabled{background:var(--action);color:#fff;filter:none}
+.link,.link:hover{border:0;background:none;padding:0;min-height:0;color:var(--blue);text-decoration:none;font-size:inherit;font-weight:550}.link:hover{text-decoration:underline}
+.search{position:relative;display:block}.search .icon{position:absolute;left:14px;bottom:13px;color:var(--muted);pointer-events:none}.search input{padding-left:43px}
+.switch{display:flex;gap:2px;padding:3px;border:1px solid var(--line);border-radius:10px;background:var(--panel);box-shadow:var(--shadow)}
+.switch button{justify-content:center;width:38px;min-height:32px;padding:0;border:0;border-radius:7px;color:var(--muted)}
+.switch [aria-pressed=true]{background:var(--active);color:var(--blue)}
+.choice{margin:0 0 20px}.choice label{position:relative;flex:1;text-align:center;font-size:14px;font-weight:550;cursor:pointer}
+.choice input{position:absolute;inset:0;height:100%;margin:0;opacity:0;cursor:pointer}.choice span{display:block;padding:8px 6px;border-radius:7px}
+.choice :checked+span{background:var(--active);color:var(--blue)}.choice :focus-visible+span{outline:3px solid var(--blue);outline-offset:1px}
+
+/* sections that open */
+summary{display:flex;align-items:center;justify-content:space-between;gap:12px;list-style:none;cursor:pointer;font-size:14px;font-weight:600}
+summary::-webkit-details-marker{display:none}summary:hover>.icon:last-child{color:var(--blue)}[open]>summary>.icon:last-child,[open]>summary>strong .icon{transform:rotate(180deg)}
+.group{border-top:1px solid var(--line)}.group>summary{min-height:54px;padding:8px 0;font-size:15px}.group>summary .icon{color:var(--muted)}.group[open]{padding-bottom:22px}
+.block>.group:last-child:not([open]){margin-bottom:-12px}.block>.group:last-child[open]{padding-bottom:0}h2+.group{border-top:0;margin-top:-10px}
+.state{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:right;font-size:13px;font-weight:450}
+.more{margin-top:14px}.more>summary{justify-content:flex-start;gap:5px;padding:4px 0;color:var(--blue);font-weight:550}.more>summary .icon{width:16px;height:16px}.more[open]>summary{margin-bottom:10px}
+.mine{border-top:1px solid var(--line)}.mine:first-child{border-top:0}.mine>summary{padding:13px 0;font-weight:450}.mine[open]{padding-bottom:18px}
+.mine:last-child:not([open])>summary{padding-bottom:0}.mine b{font-size:16px;font-weight:600;overflow-wrap:anywhere}.mine .edit{color:var(--blue);font-weight:550}
+.mine .value{font-size:15px;text-align:right}
+
+/* readings */
+.titles{display:flex;align-items:center;gap:16px}.options{display:flex;align-items:center;gap:12px}
+.alert,.flag{color:var(--amber);background:var(--wash);border-color:var(--rim)}.alert:hover,.flag:hover{color:var(--amber);background:var(--wash);box-shadow:0 0 0 2px var(--rim)}
+.alert.bad,.flag.bad{color:var(--bad);background:var(--bad-wash)}.alert.bad{border-color:var(--bad-rim)}.alert.bad:hover,.flag.bad:hover{box-shadow:0 0 0 2px var(--bad-rim)}
+.alert{gap:6px;min-height:32px;padding:0 8px 0 10px;border-radius:20px;font-size:13px;font-weight:600;white-space:nowrap}.alert .icon,.flag .icon{width:16px;height:16px;stroke-width:2}
+.period{position:relative;border:1px solid var(--line);border-radius:10px;background:var(--panel);box-shadow:var(--shadow);color:inherit}.period:hover{background:var(--soft)}
+.period .icon{position:absolute;top:11px;left:13px;width:17px;height:17px;color:var(--muted);pointer-events:none}.period .icon:last-child{left:auto;right:11px}
+.period select{min-height:38px;margin:0;padding:0 36px 0 39px;border:0;background:none;font-size:14px;font-weight:550;cursor:pointer}
+.cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}.cards:has(>:only-child){grid-template-columns:minmax(0,1fr)}
+.meter{padding:21px 24px 17px}.meter:focus{outline:0}.meter.found{box-shadow:0 0 0 3px var(--rim)}
+.card-head{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:36px}.who{display:flex;flex-wrap:wrap;align-items:center;gap:2px 11px;min-width:0}
+.seen{display:flex;align-items:center;gap:8px;flex:none;font-size:13px;color:var(--muted);white-space:nowrap}.seen.warn{color:var(--amber)}
+.flag{border-color:transparent;gap:4px;min-height:26px;padding:2px 8px;border-radius:6px;font-size:12px;font-weight:600;white-space:nowrap}
+.good{display:inline-flex;align-items:center;gap:4px;color:var(--ok);font-size:12px;font-weight:550;white-space:nowrap}.good .icon{width:16px;height:16px;stroke-width:2}
+.metrics{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:88px;margin:11px 0 13px}
+.value.big{margin:0;color:inherit;font-size:37px;line-height:1.2;font-weight:650;letter-spacing:-1.4px;overflow-wrap:anywhere}
+.value.big small{font-size:19px;font-weight:500;letter-spacing:-.4px;color:var(--muted)}
+.chart-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:0 12px;margin-bottom:12px;padding-top:13px;border-top:1px solid var(--line);font-size:13px}
+.usage,.peak,.billed{margin:0}.billed{display:flex;flex-wrap:wrap;gap:2px 14px;margin-top:12px;font-size:13px}.usage b{margin-right:3px;color:var(--ink);font-size:19px;font-weight:650;letter-spacing:-.4px;white-space:nowrap}
+.opener{display:none}
+.face{flex:none;width:88px;height:88px;margin-right:4px;filter:drop-shadow(0 3px 3px #09132a28)}
+.bars{position:relative;display:flex;align-items:flex-end;height:68px;border-bottom:1px solid var(--line);touch-action:pan-y;cursor:crosshair;isolation:isolate}
+.bars::before,.bars::after{content:"";position:absolute;inset:0 0 auto;border-top:1px dashed var(--guide);pointer-events:none;z-index:-1}.bars::after{top:50%}
+.bars i{flex:1;min-width:0;height:100%;display:flex;align-items:flex-end;justify-content:center;border-radius:4px}
+.bars i::before{content:"";width:76%;max-width:38px;height:var(--h,0);border-radius:4px 4px 1px 1px;background:linear-gradient(var(--c),color-mix(in srgb,var(--c) 84%,var(--panel)))}
+.bars i:last-child::before{opacity:.52}.bars:has(.on) i:not(.on){opacity:.42}.bars .on{background:color-mix(in srgb,var(--c) 10%,transparent)}
+.ticks{position:relative;height:18px;margin-top:7px;font-size:12px;line-height:18px;color:var(--muted);white-space:nowrap}
+.ticks span{position:absolute;transform:translateX(-50%)}.ticks span:first-child{transform:none}.ticks span:last-child{right:0;transform:none}
+.cards.rows{grid-template-columns:minmax(0,1fr);gap:12px}
+.rows .meter{display:grid;grid-template-columns:27% 21% 17% 1fr;align-items:center;gap:20px;padding:20px 24px}
+.rows .card-head{flex-direction:column;align-items:flex-start;gap:4px}.rows .seen{padding-left:47px}.rows .metrics{min-height:0;margin:0}
+.rows .value.big{font-size:26px;letter-spacing:-.6px}.rows .value.big small{font-size:15px}.rows .face,.rows .peak{display:none}
+.rows .chart-head{display:block;margin:0;padding:0;border:0}.rows .usage b{display:block;margin:0}
+.rows .billed{grid-column:1/-1;margin:0}.rows .bars{height:40px}.rows .ticks{margin-top:4px;font-size:11px}
+dialog{width:min(92%,440px);max-height:86vh;padding:24px;margin:auto;color:inherit}dialog::backdrop{background:#0c1a3580}
+.icon-button{width:38px;min-height:38px;padding:0;justify-content:center;background:var(--soft)}dialog h3{font-size:15px;font-weight:650;display:flex;align-items:center;gap:8px}
+dialog li p{margin:8px 0 14px;font-size:14px}
+
+.live{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:20px 40px}.live .chart-head{padding:0;border:0}
+.scaled{position:relative;padding-left:32px}.scale{position:absolute;left:0;width:23px;height:148px;font-size:12px;line-height:1;text-align:right;color:var(--muted)}.scale span{position:absolute;right:0;transform:translateY(-50%)}
+.live .bars{--c:var(--blue);height:148px}.live .bars i::before{border-radius:2px 2px 0 0}
+.live td{padding-top:9px;padding-bottom:9px}.live th{padding-top:0;white-space:nowrap}.live .share{width:36%}.live .track{margin:0}.live tr:last-child{font-weight:600}
+
+/* tables and tracks */
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}th,td{padding:11px 0 11px 12px;border-bottom:1px solid var(--line);text-align:right}
+th{font-size:13px;font-weight:500;color:var(--muted)}th:first-child,td:first-child{padding-left:0;text-align:left}#spots td:first-child{overflow-wrap:anywhere}tbody tr:last-child td{border:0}
+.list>.load{padding:0;border:0}.load+.load{margin-top:15px}.load .top-line{display:flex;justify-content:space-between;gap:12px;font-size:14px}.load b{font-weight:600;white-space:nowrap}
+.track{height:8px;margin-top:7px;border-radius:5px;overflow:hidden;color:var(--blue);background:color-mix(in srgb,currentColor 13%,transparent)}
+.track.warn{color:var(--amber)}.track.bad{color:var(--bad)}.track i{display:block;height:100%;border-radius:5px;background:currentColor}
+progress{width:100%;height:8px;accent-color:var(--action)}
+.scroll{overflow:auto;max-height:480px}.scroll thead th{position:sticky;top:0;background:var(--panel)}
+.packets th,.packets td{text-align:left;vertical-align:top;white-space:nowrap}.packets td{font-size:13.5px}
+#g-capture{padding:0 24px}#g-capture>summary{min-height:70px}#g-capture>summary>.icon{color:var(--muted)}#g-capture[open]{padding-bottom:24px}#g-capture h2{font-size:20px}#g-capture p{font-size:14px;max-width:86ch}
+.part{margin-top:24px;padding-top:20px;border-top:1px solid var(--line)}.part h3{margin-bottom:8px;font-size:16px;font-weight:650;letter-spacing:-.3px}
+.packets .raw{font:12.5px/1.65 ui-monospace,Menlo,Consolas,monospace;white-space:normal;overflow-wrap:anywhere;min-width:220px}
+.filters{display:grid;grid-template-columns:1fr 200px 140px;gap:14px;align-items:end}
+.wave{display:block;height:110px;color:var(--blue);background:var(--soft);border-radius:9px}.wave path{fill:color-mix(in srgb,currentColor 35%,transparent);stroke:currentColor}
+
+/* on top of the page */
+#savebar{position:fixed;inset:auto 0 0;z-index:6;background:var(--panel);border-top:1px solid var(--line);box-shadow:0 -4px 16px #15294714}
+#savebar .wrap{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:12px 0}
+body:has(#savebar:not([hidden])) main{padding-bottom:110px}
+.cover{position:fixed;inset:0;z-index:9;display:grid;place-items:center;padding:16px;background:var(--bg);overflow:auto}.cover .panel{width:100%;max-width:400px}
+
+@media(max-width:1080px){.wrap{width:94%}nav{gap:20px}nav a{gap:6px}.right{gap:12px}.rows .meter{gap:14px}}
+@media(max-width:1020px){
+.top{display:grid;grid-template-columns:1fr auto;gap:0;height:auto;padding-top:13px}.brand{justify-self:start}
+nav{grid-area:2/1/3/3;justify-content:space-between;gap:0;height:54px}html{scroll-padding-top:125px}
+.meter{padding:18px}.cards,.columns{gap:14px}.stack>*+*,.below{margin-top:14px}.value.big{font-size:34px}.card-head h2{font-size:16px}.seen{gap:6px;font-size:12px}.who{column-gap:7px}.face{width:78px;height:78px}.metrics{min-height:0}
+.rows .meter{grid-template-columns:1fr auto 25%;gap:10px 22px}.rows .chart{grid-column:1/-1}.rows .metrics,.rows .usage{text-align:right}.rows .seen{padding-left:43px}}
+@media(max-width:800px){
+.heading{margin:22px 0 16px}h1{font-size:25px}.block{padding:18px}.columns,.live{grid-template-columns:minmax(0,1fr)}
+.card-head .kind{width:30px;height:30px;border-radius:9px}.card-head .kind .icon{width:19px;height:19px}.rows .seen{padding-left:37px}
+#g-capture{padding:0 18px}#g-capture>summary{min-height:62px}#g-capture[open]{padding-bottom:18px}
+#tab-system .columns{display:flex;flex-direction:column;align-items:stretch}#tab-system .stack{display:contents}#tab-system .panel{margin:0}#restart-panel{order:1}
+.filters{grid-template-columns:1fr 1fr}.filters .search{grid-column:1/-1}}
+@media(max-width:730px){
+html{scroll-padding:16px 0 150px}.wrap{width:min(94%,550px)}body{padding-bottom:calc(63px + env(safe-area-inset-bottom))}main{padding-bottom:24px}
+header{position:static}.top{display:flex;height:62px;padding:0;gap:10px}.brand{gap:8px;font-size:18px}.mark{width:32px;height:32px;border-radius:9px}.mark svg{width:25px}
+nav{position:fixed;inset:auto 0 0;z-index:5;height:auto;padding:0 4px env(safe-area-inset-bottom);background:var(--panel);border-top:1px solid var(--line);box-shadow:0 -3px 10px #15294704}
+nav a{flex:1;flex-direction:column;justify-content:center;gap:4px;height:62px;padding-top:2px;font-size:11px}nav .icon{width:21px;height:21px}
+nav a[aria-current]::after{inset:-1px 10% auto;border-radius:0 0 3px 3px}
+#savebar{bottom:calc(63px + env(safe-area-inset-bottom))}
+input,select,textarea,.period select{font-size:16px}button,.button{min-height:44px}.link{min-height:0}
+.heading{flex-wrap:wrap;margin:19px 0 14px;min-height:0}#tab-readings .heading{margin-top:14px}#tab-readings h1{position:absolute;clip-path:inset(50%)}.titles:has(#alert[hidden]){position:absolute;width:auto}
+.alert{width:100%;min-height:44px;padding:0 14px;border-radius:12px;font-size:14px}.alert .icon:last-child{margin-left:auto}
+.titles,.options{justify-content:space-between;width:100%}.switch button{width:42px;min-height:36px}.period select{min-height:42px;font-size:15px}.period .icon{top:13px}
+.cards{grid-template-columns:minmax(0,1fr)}.card-head .kind{width:32px;height:32px}.meter{padding:16px 18px 14px}.metrics{margin:9px 0 11px}.face{width:74px;height:74px;margin:0}
+.bars{height:54px}.ticks{font-size:11px}.value.big small{font-size:16px}.flag{min-height:28px}
+.rows .meter{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:8px 12px;padding:14px 16px;cursor:pointer}.rows .card-head{flex-direction:row;align-items:center;width:100%}.rows .seen{margin-left:auto;padding:0}.rows .signal{display:none}
+.rows .metrics{margin:0}.rows .value.big{font-size:25px}.rows .usage b{display:inline;margin-right:3px;font-size:15px;letter-spacing:-.2px}.rows .chart{display:none;width:100%;margin-top:6px;cursor:auto}.rows .open .chart{display:block}.rows .billed{display:none;width:100%}.rows .open .billed{display:flex}
+.rows .opener{display:inline-flex;justify-content:center;width:32px;min-height:32px;margin:0 -7px;padding:0;border:0;background:none;color:var(--muted)}.opener .icon{width:17px;height:17px}.open .opener .icon{transform:rotate(180deg)}
+.packets.wide,.packets.wide tbody{display:block}.packets.wide thead{position:absolute;clip-path:inset(50%);height:1px;overflow:hidden}
+.packets.wide tr{display:grid;grid-template-columns:1fr auto auto;gap:3px 14px;padding:11px 0;border-bottom:1px solid var(--line)}.packets.wide td{padding:0;border:0;white-space:normal}
+.packets.wide td:nth-child(1){grid-area:1/2}.packets.wide td:nth-child(2){grid-area:1/1;font-weight:600}.packets.wide td:nth-child(5){grid-area:1/3}.packets.wide td:nth-child(3),.packets.wide .raw{grid-column:1/-1}
+.packets.wide td:nth-child(3){grid-row:2;grid-column:1}.packets.wide td:nth-child(4){grid-area:2/2/3/4;text-align:right}.packets.wide td:nth-child(3)::before{content:"ID ";color:var(--muted)}.packets.wide td:nth-child(4)::before{content:"Reading ";color:var(--muted)}}
+@media(max-width:435px){
+.wrap{width:calc(100% - 28px)}.titles{gap:8px}.meter{padding-inline:15px}.flag{padding:2px 6px;font-size:11px}.rows .meter{padding-inline:15px}.mine .value{font-size:14px}}
+@media(max-width:374px){
+.brand{font-size:16px;letter-spacing:-.6px}.right{gap:7px}.chip{font-size:12px;gap:8px}h1{font-size:22px}.value.big{font-size:29px}.card-head h2{font-size:15px}.seen{font-size:11px}nav a{font-size:10px}.block{padding:16px 14px}#g-capture{padding-inline:14px}dl{column-gap:14px}}
+@media(prefers-reduced-motion:no-preference){.meter{transition:box-shadow .4s}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<symbol id="i-readings" viewBox="0 0 24 24"><path d="M3 19V5m0 14h18M7 15v-4m5 4V5m5 10V8"/></symbol>
+<symbol id="i-meters" viewBox="0 0 24 24"><path d="M3 18a10 10 0 1 1 18 0M12 14l4-5M6.5 10l-1-1M12 7V5m6 4 1-1M3 18h18"/></symbol>
+<symbol id="i-radio" viewBox="0 0 24 24"><path d="M12 12v9m-4 0h8M7.8 13.2a6 6 0 0 1 0-8.4M16.2 4.8a6 6 0 0 1 0 8.4M4.9 16a10 10 0 0 1 0-14M19.1 2a10 10 0 0 1 0 14M14 9a2 2 0 1 1-4 0 2 2 0 1 1 4 0"/></symbol>
+<symbol id="i-settings" viewBox="0 0 24 24"><path d="M3 7h9m6 0h3M3 17h3m6 0h9M18 7a3 3 0 1 1-6 0 3 3 0 1 1 6 0M12 17a3 3 0 1 1-6 0 3 3 0 1 1 6 0"/></symbol>
+<symbol id="i-system" viewBox="0 0 24 24"><path d="M7 5h10q2 0 2 2v10q0 2-2 2H7q-2 0-2-2V7q0-2 2-2ZM9 9h6v6H9ZM9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3"/></symbol>
+<symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 13A9 9 0 1 1 11 3a7.1 7.1 0 0 0 10 10Z"/></symbol>
+<symbol id="i-sun" viewBox="0 0 24 24"><path d="M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5"/></symbol>
+<symbol id="i-clock" viewBox="0 0 24 24"><path d="M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 1 1 19 0M12 6.5V12l3.8 2.3"/></symbol>
+<symbol id="i-grid" viewBox="0 0 24 24"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></symbol>
+<symbol id="i-list" viewBox="0 0 24 24"><path d="M8 5h13M8 12h13M8 19h13M3 5h.4M3 12h.4M3 19h.4"/></symbol>
+<symbol id="i-next" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+<symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+<symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M6 18 18 6"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
+<symbol id="i-search" viewBox="0 0 24 24"><path d="M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0m-2 5 6 6"/></symbol>
+<symbol id="i-warn" viewBox="0 0 24 24"><path d="M10.4 4a1.85 1.85 0 0 1 3.2 0l8.3 14.2a1.9 1.9 0 0 1-1.6 2.8H3.7a1.9 1.9 0 0 1-1.6-2.8ZM12 9v4.6m0 3.5h.01"/></symbol>
+<symbol id="i-electric" viewBox="0 0 24 24"><path d="M13.5 2 4 14h7.5l-1 8L20 10h-7.5z"/></symbol>
+<symbol id="i-gas" viewBox="0 0 24 24"><path d="M12 2c.7 5 7.2 7.1 7.2 13A7.2 7.2 0 0 1 5 14c0-1.8 1-4.3 2.7-6.2.2 1.6.7 3 2.2 4C9 8.6 10 4.3 12 2Z"/></symbol>
+<symbol id="i-water" viewBox="0 0 24 24"><path d="M12 2.2C10 6.1 5 10.1 5 14.2a7 7 0 0 0 14 0C19 10.1 14 6.1 12 2.2Zm-3.6 12a3.5 3.5 0 0 0 2.5 3.4"/></symbol>
+<symbol id="i-heat" viewBox="0 0 24 24"><path d="M14 14.8V5a2.5 2.5 0 0 0-5 0v9.8a4.5 4.5 0 1 0 5 0ZM11.5 9v8.5M17.5 5H20m-2.5 4H20"/></symbol>
+<symbol id="i-allocator" viewBox="0 0 24 24"><path d="M5 5v14M9.7 5v14M14.3 5v14M19 5v14M2.5 8h19M2.5 16h19"/></symbol>
+<symbol id="i-other" viewBox="0 0 24 24"><path d="M4 18a9 9 0 1 1 16 0M12 14l4-5"/></symbol>
+<defs>
+<linearGradient id="g-ring" x2="1" y2="1"><stop stop-color="#f4f6f8"/><stop offset=".35" stop-color="#9aa1a9"/><stop offset=".55" stop-color="#e9edf0"/><stop offset=".8" stop-color="#7c838b"/><stop offset="1" stop-color="#c9ced3"/></linearGradient>
+<radialGradient id="g-face" cx=".45" cy=".4" r=".65"><stop stop-color="#ecece8"/><stop offset=".75" stop-color="#dcdcd6"/><stop offset="1" stop-color="#c3c4bd"/></radialGradient>
+<linearGradient id="g-lcd" x2="0" y2="1"><stop stop-color="#a3aa96"/><stop offset="1" stop-color="#bcc2ae"/></linearGradient>
+<linearGradient id="g-green" x2="0" y2="1"><stop stop-color="#93ab86"/><stop offset="1" stop-color="#aec4a0"/></linearGradient>
+<linearGradient id="g-black" x2="1" y2="1"><stop stop-color="#4a4d51"/><stop offset=".3" stop-color="#1d1f21"/><stop offset="1" stop-color="#0c0d0e"/></linearGradient>
+<linearGradient id="g-body"><stop stop-color="#6d7881"/><stop offset=".25" stop-color="#a7b3bc"/><stop offset=".6" stop-color="#8b98a2"/><stop offset="1" stop-color="#5a656e"/></linearGradient>
+<linearGradient id="g-pipe"><stop stop-color="#4a525a"/><stop offset=".4" stop-color="#a3adb5"/><stop offset="1" stop-color="#434a51"/></linearGradient>
+<linearGradient id="g-glare" x2="1" y2="1"><stop stop-color="#fff" stop-opacity=".55"/><stop offset=".45" stop-color="#fff" stop-opacity="0"/></linearGradient>
+</defs>
+<symbol id="m-electric" viewBox="0 0 120 120">
+<circle cx="60" cy="60" r="55" fill="none" stroke="url(#g-ring)" stroke-width="6"/><circle cx="60" cy="60" r="52" fill="#2a2d31"/><circle cx="60" cy="60" r="50" fill="#bfc0ba"/><circle cx="60" cy="60" r="48" fill="url(#g-face)"/>
+<rect x="40" y="17" width="40" height="9.5" rx="1" fill="#d2d3ce" stroke="#8b8d88" stroke-width=".5"/><rect x="42" y="19" width="16" height="4" rx=".6" fill="#1b1c1e"/><path d="M42 24.6h14M61 19.8h16M61 22h11M61 24.4h16" stroke="#3a3c3f" stroke-width=".9"/>
+<rect x="17.5" y="31" width="85" height="28" rx="2.5" fill="#e9e9e5" stroke="#9c9e98" stroke-width=".7"/><rect x="21" y="34.5" width="78" height="21" rx="1" fill="url(#g-lcd)" stroke="#7c8077"/>
+<path d="M27 68.5h13M27 71.5h13M56 68.5h13M56 71.5h13" stroke="#55564a" stroke-width=".9"/><g fill="#f0f1f2" stroke="#55564a" stroke-width="1.3"><circle cx="25" cy="70" r="3.6"/><circle cx="71" cy="70" r="3.6"/></g>
+<circle cx="86" cy="71" r="7.5" fill="#98927f" stroke="#6a6559" stroke-width=".5"/><rect x="81" y="68.5" width="10" height="5" rx="2.5" fill="#3d3424"/>
+<path d="M39 81h42M39 98h30" stroke="#202224" stroke-width="4" stroke-dasharray=".8 .7 .5 1.1 1.2 .6"/></symbol>
+<symbol id="m-water" viewBox="0 0 120 120">
+<path d="M4 48q-3 0-3 3v18q0 3 3 3h9V48zM46 5l5-4h18l5 4z" fill="#17181a"/><circle cx="60" cy="61" r="56.5" fill="url(#g-black)" stroke="#8d95a0" stroke-opacity=".55"/><circle cx="60" cy="61" r="47" fill="#7b8186"/><circle cx="60" cy="61" r="45.5" fill="#f1f2f1"/>
+<path d="M25 33 42 13h36l17 20-14 13H39z" fill="url(#g-black)" stroke="#000" stroke-opacity=".4"/><circle cx="60" cy="27" r="4" fill="#050505"/>
+<rect x="33" y="41" width="54" height="13" rx="1" fill="#1d1512"/><path d="M42 41v13M51 41v13M60 41v13M69 41v13M78 41v13" stroke="#3a2b25" stroke-width=".6"/>
+<rect x="19" y="58" width="82" height="23" rx="1.5" fill="#d5d8d4" stroke="#9da19c" stroke-width=".6"/><rect x="21" y="60" width="78" height="19" rx="1" fill="url(#g-green)" stroke="#6f7d68" stroke-width=".6"/>
+<path d="M25 91a46 46 0 0 0 70 0z" fill="#17181a"/><path d="M48 97.5h24" stroke="#e9ebec" stroke-width="2" stroke-linecap="round"/></symbol>
+<symbol id="m-gas" viewBox="0 0 120 120">
+<path d="M24 0h11v24H24zM85 0h11v24H85z" fill="url(#g-pipe)"/><rect x="20" y="17" width="19" height="8" rx="2" fill="url(#g-pipe)"/><rect x="81" y="17" width="19" height="8" rx="2" fill="url(#g-pipe)"/>
+<path d="M13 42q0-15 14-17h66q14 2 14 17v23H13z" fill="url(#g-body)"/><path d="M14 68h92l-5 26q-3 13-17 22H36q-14-9-17-22z" fill="url(#g-body)"/>
+<rect x="9" y="64" width="102" height="5" rx="1.5" fill="#77838c" stroke="#4d575f" stroke-width=".6"/><g fill="#cfd5d9" stroke="#59636b" stroke-width=".6"><circle cx="19" cy="66.5" r="2.2"/><circle cx="101" cy="66.5" r="2.2"/></g>
+<path d="M29 29q0-6 6-6h50q6 0 6 6v26q0 7-7 7H36q-7 0-7-7z" fill="#f3f4f5" stroke="#4d575f" stroke-width="1.2"/><rect x="33.5" y="28" width="53" height="14" rx="1.5" fill="#d3d8dc" stroke="#98a1a8" stroke-width=".6"/>
+<g fill="#fff" stroke="#33383c" stroke-width=".9"><circle cx="42" cy="52" r="6"/><circle cx="58" cy="52" r="6"/></g><path d="M42 52l2.5-3.8M58 52l-3.8 2" stroke="#111" stroke-width="1.3" stroke-linecap="round"/><path d="M69 48.5h14M69 52h10M69 55.5h14" stroke="#b3202c" stroke-width="1.4"/>
+<rect x="38" y="77" width="44" height="17" rx="1.5" fill="#b3202c" stroke="#7d161f" stroke-width=".6"/><path d="M42 81h12M42 84h36" stroke="#f3c9cc" stroke-width="1"/><rect x="40" y="86.5" width="40" height="6" fill="#d9dde0"/></symbol>
+<symbol id="m-heat" viewBox="0 0 120 120">
+<path d="M0 95h120v10H0z" fill="url(#g-pipe)"/><rect x="42" y="90" width="36" height="20" rx="4" fill="url(#g-body)"/><path d="M60 80v14" stroke="#33383c" stroke-width="5"/>
+<path d="M30 78v16M90 78v16" stroke-width="3" fill="none" stroke="#c23b3b"/><path d="M90 78v16" stroke-width="3" stroke="#3b6fc2"/>
+<rect x="14" y="10" width="92" height="72" rx="9" fill="#eceef0" stroke="#8b949b"/><rect x="19" y="15" width="82" height="40" rx="5" fill="#2b3036"/><rect x="25" y="22" width="70" height="26" rx="2" fill="url(#g-lcd)" stroke="#7c8077"/><circle cx="90" cy="69" r="5" fill="#c9ced3" stroke="#8b949b"/></symbol>
+<symbol id="m-allocator" viewBox="0 0 120 120">
+<g fill="url(#g-body)" stroke="#5a656e" stroke-width=".6"><rect x="6" y="12" width="17" height="96" rx="7"/><rect x="29" y="12" width="17" height="96" rx="7"/><rect x="74" y="12" width="17" height="96" rx="7"/><rect x="97" y="12" width="17" height="96" rx="7"/></g><path d="M4 24h112M4 96h112" stroke="#77838c" stroke-width="6"/>
+<rect x="37" y="8" width="46" height="104" rx="8" fill="#f3f4f5" stroke="#8b949b"/><rect x="42" y="20" width="36" height="19" rx="2" fill="url(#g-lcd)" stroke="#7c8077"/><circle cx="60" cy="98" r="4.5" fill="#d3d8dc" stroke="#98a1a8"/></symbol>
+</svg>
+
+<header><div class="wrap top">
+  <a class="brand" href="#readings"><span class="mark"><svg viewBox="0 0 32 32" aria-hidden="true"><g fill="none" stroke="#fff" stroke-linecap="round"><path d="M5 23a12.6 12.6 0 1 1 22 0" stroke-width="3.2"/><path d="M8.2 17.7a8 8 0 0 1 9.6-8.2" opacity=".65" stroke-width="2.2"/></g><path d="M23.8 10.2 18.2 20a3 3 0 1 1-4.5-4Z" fill="#fff"/></svg></span>Meter Reader</a>
+  <nav aria-label="Main">
+    <a href="#readings"><svg class="icon" aria-hidden="true"><use href="#i-readings"/></svg>Readings</a>
+    <a href="#meters"><svg class="icon" aria-hidden="true"><use href="#i-meters"/></svg>Meters</a>
+    <a href="#radio"><svg class="icon" aria-hidden="true"><use href="#i-radio"/></svg>Radio</a>
+    <a href="#settings"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg>Settings</a>
+    <a href="#system"><svg class="icon" aria-hidden="true"><use href="#i-system"/></svg>System</a>
+  </nav>
+  <div class="right"><a class="online" id="chip-link"><span class="chip" id="chip" role="status">Loading…</span></a><button type="button" id="theme-switch"></button></div>
+</div></header>
+
+<main class="wrap">
+<section id="tab-readings">
+  <div class="heading">
+    <div class="titles"><h1>Meter readings</h1><button type="button" class="alert" id="alert" hidden></button></div>
+    <div class="options" id="options" hidden>
+      <label class="period"><svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg><select id="range" aria-label="Show the use of the"><option value="24">Last 24 hours</option><option value="12">Last 12 hours</option><option value="6">Last 6 hours</option></select><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg></label>
+      <div class="switch" role="group" aria-label="Show as"><button type="button" id="view-cards" title="Cards" aria-label="Cards"><svg class="icon" aria-hidden="true"><use href="#i-grid"/></svg></button><button type="button" id="view-rows" title="List" aria-label="List"><svg class="icon" aria-hidden="true"><use href="#i-list"/></svg></button></div>
+    </div>
+  </div>
+  <div class="panel block" id="health" hidden>
+    <h2 id="headline"></h2>
+    <ul class="list" id="problems"></ul>
+  </div>
+  <div class="panel block" id="start" hidden>
+    <h2>Getting started</h2>
+    <ul class="list" id="steps"></ul>
+  </div>
+  <div class="cards" id="cards"></div>
+</section>
+
+<form id="form" novalidate>
+<section id="tab-meters" hidden>
+  <div class="heading"><h1>Meters</h1></div>
+  <div class="columns">
+  <div class="panel block">
+    <h2>My meters</h2>
+    <p id="meters-empty">None yet. Find yours and press Add.</p>
+    <div id="my-meters"></div>
+  </div>
+  <div class="panel block">
+    <h2>Find a meter</h2>
+    <label>Where your meters are <select name="region"><option value="america">North America</option><option value="europe">Europe (beta)</option></select></label>
+    <p class="small" id="region-hint" style="margin:8px 0 0"></p>
+    <label class="check" id="orion-line" style="margin:12px 0 0"><input name="orion" type="checkbox">Also listen to Badger ORION water meters (beta)</label>
+    <p class="small" id="orion-hint" style="margin:8px 0 0" hidden></p>
+    <p id="find-help" style="margin-top:22px"></p>
+    <label class="search"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><input id="find" inputmode="decimal" autocomplete="off" ></label>
+    <p id="found" role="status"></p>
+    <p class="small" id="missing" hidden>Still not there after 15 minutes? <a class="link" href="#radio" data-open="g-capture">Record what the radio hears</a></p>
+    <ul class="list" id="heard"></ul>
+    <div class="tools" id="more-line" hidden><button type="button" id="more"></button></div>
+  </div>
+  </div>
+</section>
+
+<section id="tab-radio" hidden>
+  <div class="heading"><h1>Radio</h1></div>
+  <div class="panel block" id="packet-panel">
+    <h2>Packet statistics</h2>
+    <p id="packet-types"></p>
+    <div class="live">
+      <div><div class="chart-head"><p class="usage num" id="rate-now">Loading …</p><p class="peak">Packets every 5 seconds</p></div>
+        <div class="scaled"><div class="scale num" id="rate-scale" aria-hidden="true"></div><div id="rate-chart"></div>
+          <div class="ticks" aria-hidden="true"><span>5 min</span><span style="left:20%">4 min</span><span style="left:40%">3 min</span><span style="left:60%">2 min</span><span style="left:80%">1 min</span><span>Now</span></div></div></div>
+      <table><thead><tr><th scope="col" colspan="2">Type</th><th scope="col">Last minute</th><th scope="col">Since restart</th></tr></thead><tbody id="rate-types"></tbody></table>
+    </div>
+  </div>
+  <div class="columns below">
+  <div class="panel block">
+    <h2>Antenna placement</h2>
+    <p>How often each meter is heard per minute at this spot, compared with the best spot before. Meters are heard best at a window, away from metal. Move the antenna, press New spot, and give each spot about two minutes.</p>
+    <table><thead><tr><th scope="col">Meter</th><th scope="col">Signal</th><th scope="col" id="now-title">Now</th><th scope="col" id="best-title">Best before</th></tr></thead><tbody id="spots"></tbody></table>
+    <p id="spot-result" role="status"></p>
+    <div class="tools"><button type="button" id="new-spot">New spot</button><span class="dim small num" id="spot-time"></span></div>
+  </div>
+  <div class="panel block">
+    <h2>Automatic tuning</h2>
+    <p><span id="tune-what"></span>, and keeps what hears your meters best. Takes <span id="tune-time"></span>. Put the antenna in its place first. You can close this page meanwhile.</p>
+    <p id="tune-state" role="status"></p>
+    <progress id="tune-bar" max="1" hidden></progress>
+    <ul class="list" id="tune-tries"></ul>
+    <div class="tools" style="margin-bottom:20px"><button type="button" id="tune">Start</button><button type="button" id="tune-back" hidden></button><span id="tune-result" role="status"></span></div>
+    <details class="group" id="g-gain"><summary>Gain and frequency <span class="state dim num" id="gain-state"></span><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg></summary>
+      <p>More gain hears weaker meters. Too much distorts the signal.</p>
+      <label>Gain: <b class="num" id="gain-value"></b> <input name="gain" type="range" min="0" max="21" step="1"></label>
+      <p class="small" id="gain-hint" role="status"></p>
+      <div class="grid">
+        <label>Center frequency (MHz) <input name="freq" type="number" step="0.001" min="24" max="1750" required></label>
+        <label>Bandwidth <select name="iq_rate"><option value="3000000">3 MHz</option><option value="6000000">6 MHz</option></select></label>
+      </div>
+      <label class="check" style="margin-top:16px"><input name="bias_tee" type="checkbox">Power an external amplifier (bias tee)</label>
+    </details>
+  </div>
+  </div>
+  <details class="panel below" id="g-capture"><summary><h2>Packet capture</h2><span class="state dim" id="cap-short"></span><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg></summary>
+    <p>For a meter that does not show up or has wrong readings. Records everything that the radio hears, also what the app cannot read. Hold the antenna near the meter and give it a few minutes. Your meters are read as usual meanwhile.</p>
+    <p id="cap-state" role="status">Loading …</p>
+    <div class="tools"><button type="button" class="main" id="cap-start" disabled>Start</button><button type="button" id="cap-save" hidden></button><span id="cap-result" role="status"></span></div>
+    <details class="more"><summary>Report a meter that does not work <svg class="icon" aria-hidden="true"><use href="#i-down"/></svg></summary>
+      <p><span id="cap-types"></span> download the capture and attach it to an <a class="link" href="https://github.com/kedube/ha-sdr-meter-reader/issues" target="_blank" rel="noopener">issue on GitHub</a>. Say which meter it is and what its display showed at the time.</p>
+      <p style="margin:0">The file contains IDs and readings of the meters nearby, also of your neighbors, and issues are public. It only holds the packets that the list shows, so filter it down to your meter first.</p></details>
+    <div class="part" id="cap-packets" hidden>
+    <h3>Packets</h3>
+    <p>A damaged packet starts like one of a known type, but its checksum is wrong. A few are normal: transmissions overlap. If your meter only sends damaged ones, it may use a variant that the app does not know.</p>
+    <div class="filters">
+      <label class="search">Find <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><input id="cap-find" type="search" placeholder="Meter ID, reading or raw data" autocomplete="off" spellcheck="false"></label>
+      <label>Show <select id="cap-show"><option value="">All packets</option><option value="ok">Only readable ones</option><option value="damaged">Only damaged ones</option><option value="mine">Only my meters</option></select></label>
+      <label>Type <select id="cap-type"><option value="">All types</option></select></label>
+    </div>
+    <p class="small" id="cap-count" style="margin:14px 0 8px"></p>
+    <div class="scroll"><table class="packets wide"><thead><tr><th scope="col">Time</th><th scope="col">Type</th><th scope="col">Meter ID</th><th scope="col">Raw reading</th><th scope="col">Signal</th><th scope="col">Raw data</th></tr></thead><tbody id="cap-list"></tbody></table></div>
+    </div>
+    <div class="part" id="cap-signals" hidden>
+    <h3>Unknown signals</h3>
+    <p id="cap-unknown"></p>
+    <div class="scroll" id="cap-wave" hidden></div>
+    <p class="small" id="cap-pulse" style="margin:8px 0 14px"></p>
+    <div class="scroll"><table class="packets"><thead><tr><th scope="col">Time</th><th scope="col">Length</th><th scope="col">Signal</th><th scope="col"></th></tr></thead><tbody id="cap-strong"></tbody></table></div>
+    </div>
+  </details>
+</section>
+
+<section id="tab-settings" hidden>
+  <div class="heading"><h1>Settings</h1></div>
+  <div class="columns">
+  <div class="panel block">
+    <h2>Connections</h2>
+    <details class="group" id="g-mqtt" open><summary>Home Assistant <span class="state" id="mqtt-state"></span><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg></summary>
+      <p>Readings are sent over MQTT.</p>
+      <div class="switch choice" role="radiogroup" aria-label="MQTT broker">
+        <label><input type="radio" name="broker" value="auto"><span>Automatic</span></label>
+        <label><input type="radio" name="broker" value="own"><span>Another broker</span></label>
+      </div>
+      <p class="small" id="broker-auto" style="margin:0">Uses the broker that Home Assistant has, usually the app Mosquitto broker. There is nothing to enter.</p>
+      <div id="broker-own" hidden>
+      <div class="grid">
+        <label style="grid-column:1/-1">Broker address <input name="mqtt_uri" placeholder="192.168.1.10" maxlength="120" autocapitalize="none" spellcheck="false"></label>
+        <label>User name <input name="mqtt_user" autocomplete="off" maxlength="63" autocapitalize="none" spellcheck="false"></label>
+        <label>Password <input name="mqtt_pass" type="password" autocomplete="new-password" maxlength="127"></label>
+      </div>
+      <div class="tools"><button type="button" id="test">Test connection</button><span id="test-result" role="status"></span></div>
+      </div>
+      <div id="raw-line"><label class="check" style="margin:16px 0 0"><input name="mqtt_raw" type="checkbox">Also pass on the raw messages of your meters</label>
+      <p class="small" style="margin:6px 0 0">For meters that this app cannot read: <a class="link" href="https://github.com/wmbusmeters/wmbusmeters" target="_blank" rel="noopener">wmbusmeters</a> knows many more. Encrypted ones stay encrypted.</p></div>
+      <details class="more"><summary>Advanced <svg class="icon" aria-hidden="true"><use href="#i-down"/></svg></summary><div class="grid">
+        <label>Discovery prefix <input name="ha_prefix" required maxlength="31"></label>
+        <label>Base topic <input name="base_topic" required maxlength="47"></label>
+      </div>
+      <div id="ca-line" hidden><label style="margin-top:14px">Certificate, for a broker with your own <textarea name="mqtt_ca" rows="4" maxlength="4095" spellcheck="false" autocapitalize="none" placeholder="-----BEGIN CERTIFICATE-----"></textarea></label>
+      <p class="small" style="margin:6px 0 0">Only for addresses that start with mqtts://. Paste the certificate that signed the broker's, often called ca.crt. Leave this empty if it was issued by a public authority such as Let's Encrypt.</p></div></details>
+    </details>
+  </div>
+
+  <div class="panel block">
+    <h2>Preferences</h2>
+    <p id="appearance" style="margin-bottom:8px">Appearance</p>
+    <div class="switch choice" role="radiogroup" aria-labelledby="appearance">
+      <label><input type="radio" name="theme" value="auto"><span>Automatic</span></label>
+      <label><input type="radio" name="theme" value="light"><span>Light</span></label>
+      <label><input type="radio" name="theme" value="dark"><span>Dark</span></label>
+    </div>
+    <details class="group" id="g-backup"><summary>Backup <svg class="icon" aria-hidden="true"><use href="#i-down"/></svg></summary>
+      <p>Saves your settings and meters to a file, to go back to them later. Files from the ESP32 meter reader can be loaded, too. Passwords and keys are not in it, but it has an empty field for each. Fill them in with a text editor to restore everything at once. Backups of Home Assistant have all of this already.</p>
+      <div class="tools"><button type="button" id="backup">Save to a file</button><button type="button" id="restore">Load from a file</button><input type="file" id="restore-file" accept=".json" hidden></div>
+      <p id="restore-result" role="status"></p>
+    </details>
+  </div>
+  </div>
+</section>
+</form>
+
+<section id="tab-system" hidden>
+  <div class="heading"><h1>System</h1></div>
+  <div class="columns">
+  <div class="stack">
+  <div class="panel block">
+    <h2>System health</h2>
+    <p id="system-state" role="status" style="white-space:pre-line">Loading…</p>
+    <ul class="list" id="loads"></ul>
+  </div>
+  <div class="panel block" id="restart-panel">
+    <h2>Restart</h2>
+    <p>Takes a few seconds. Meters are not read during this. Your settings are kept.</p>
+    <div class="tools"><button type="button" id="restart">Restart the app</button><span id="restart-result" role="status"></span></div>
+  </div>
+  </div>
+  <div class="stack">
+  <div class="panel block">
+    <h2>Radio and connection</h2>
+    <dl id="details"></dl>
+  </div>
+  <div class="panel block">
+    <h2>About this app</h2>
+    <dl id="system-details"></dl>
+    <p style="margin-top:18px"><a class="link" href="https://github.com/kedube/ha-sdr-meter-reader" target="_blank" rel="noopener noreferrer">Project on GitHub</a></p>
+  </div>
+  </div>
+  </div>
+</section>
+</main>
+
+<div id="savebar" hidden><div class="wrap">
+  <span class="grow" id="save-text" role="status"></span>
+  <button type="button" id="discard">Discard</button><button type="button" class="main" id="save">Save</button>
+</div></div>
+
+<dialog id="leaks" aria-labelledby="leaks-title">
+  <div class="row"><h2 class="grow" id="leaks-title"></h2><button type="button" class="icon-button" id="leaks-close" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+  <ul class="list" id="leaks-list"></ul>
+</dialog>
+
+<div class="cover" id="busy" hidden><div class="panel block">
+  <h2 id="busy-title"></h2><p id="busy-text" role="status"></p>
+  <progress id="busy-bar"></progress><button type="button" id="busy-reload" hidden>Reload the page</button>
+</div></div>
+<script>
+const $ = id => document.getElementById(id);
+const form = $("form"), f = form.elements;
+const KINDS = { electric: "Electric", gas: "Gas", water: "Water", heat: "Heat", allocator: "Heat cost allocator" };
+const UNITS = { electric: ["kWh", "Wh", "MWh"], gas: ["ft³", "CCF", "m³"], water: ["gal", "ft³", "CCF", "m³", "L"], heat: ["kWh", "MWh", "GJ"], allocator: ["units"] };
+const MAX_METERS = 16;
+/* The first one is suggested. */
+const unitsOf = (protocol, kind) => protocol === MBUS && UNITS[kind].includes("m³") ? ["m³", ...UNITS[kind].filter(u => u !== "m³")] : UNITS[kind];
+const SCALE = { electric: 0.01, gas: 1, water: 0.1 };
+// Meters of homes with solar panels send two readings under one ID, in watt-hours.
+const PARTS = { "NetIDM used": "power used", "NetIDM returned": "power fed back" };
+const scaleOf = (protocol, kind) => PARTS[protocol] && kind === "electric" ? 0.001 : SCALE[kind];
+const packetType = protocol => PARTS[protocol] ? "IDM" : protocol;
+/* European meters: their IDs are texts like KAM-12345678-1B-16, and they tell their units. */
+const MBUS = "M-Bus";
+const numberOf = m => m.protocol === MBUS ? m.id.split("-")[1] : m.id;
+// What each kind can be when the radio does not know what it is attached to.
+const MEASURED = { energy: ["electric", "heat"], volume: ["water", "gas"], units: ["allocator"] };
+const STATES = {
+  needs_key: "Encrypted, needs a key", wrong_key: "The key does not fit", unknown_code: "Encrypted in an unknown way",
+  unknown_format: "Unknown format, cannot be read yet", nothing: "No reading in its messages so far", waiting: "Waiting for a complete message",
+};
+/* What the app listens to now, or would with this region. */
+const received = (m, region = cfg.region, orion = cfg.orion) => region === "europe" ? m.protocol === MBUS : m.protocol !== MBUS && (orion || !m.protocol.startsWith("ORION"));
+let cfg = null, status = null, reachable = true, original = "";
+
+/* ---------------------------------------------------------------- helpers */
+
+function el(tag, props = {}, ...children) {
+  const e = Object.assign(document.createElement(tag), props);
+  e.append(...children);
+  return e;
+}
+const svg = tag => document.createElementNS("http://www.w3.org/2000/svg", tag);
+function icon(name) {
+  const e = svg("svg"), use = svg("use");
+  use.setAttribute("href", "#i-" + name);
+  e.setAttribute("class", "icon");
+  e.setAttribute("aria-hidden", "true");
+  e.append(use);
+  return e;
+}
+function kindIcon(kind) {
+  const name = kind in KINDS ? kind : "other";
+  return el("span", { className: "kind " + name }, icon(name));
+}
+const say = (id, text, cls = "") => { $(id).textContent = text; $(id).className = cls; };
+// A value is a text, or a text and a class.
+const details = rows => Object.entries(rows).flatMap(([k, v]) => [el("dt", { textContent: k }), el("dd", { textContent: [v].flat()[0], className: [v].flat()[1] || "" })]);
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const plural = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
+const minus = n => String(n).replace("-", "\u2212");
+const ago = s => s < 5 ? "just now" : s < 90 ? s + " s ago" : s < 5400 ? Math.round(s / 60) + " min ago" : Math.round(s / 3600) + " h ago";
+const title = s => s[0].toUpperCase() + s.slice(1);
+// As many decimals as the meter itself has.
+const show = (v, scale) => v.toLocaleString(undefined, { maximumFractionDigits: Math.min(6, Math.max(0, Math.ceil(-Math.log10(scale)))) });
+const heard = () => status ? status.heard : [];
+const latest = m => heard().find(h => h.id === m.id && h.protocol === m.protocol);
+const register = (m, h) => m.bcd && h.bcd !== undefined ? h.bcd : h.raw; // undefined: not known
+const fits = (m, h) => !h || !h.measures || MEASURED[h.measures].includes(m.kind);
+/* What a meter shows now, in its unit, or undefined. */
+const readingOf = (m, h) => h && register(m, h) !== undefined && fits(m, h) ? register(m, h) * m.scale : undefined;
+
+/* The addresses are relative, because Home Assistant shows this page under an address of its own. */
+async function api(path, body) {
+  const res = await fetch(path, body === undefined ? {} :
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  // Messages from the app are meant for the user; those of Home Assistant and the browser are not.
+  if (!res.ok) throw Object.assign(new Error(await res.text()), { shown: res.status === 400 });
+  return res;
+}
+const reason = e => e.shown ? e.message : "The app does not answer. If this goes on, reload the page.";
+
+/* ------------------------------------------------------------------- tabs */
+
+const TABS = ["readings", "meters", "radio", "settings", "system"];
+
+function openTab(name) {
+  for (const t of TABS) {
+    $("tab-" + t).hidden = t !== name;
+    const a = document.querySelector(`nav a[href="#${t}"]`);
+    t === name ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
+  }
+}
+const currentTab = () => TABS.includes(location.hash.slice(1)) ? location.hash.slice(1) : TABS[0];
+
+/* Links with data-open="g-…" also open that part of the page. */
+let goal = null;
+function showGoal() {
+  if (goal) { goal.open = true; goal.scrollIntoView({ block: goal.offsetHeight > innerHeight / 2 ? "start" : "center" }); }
+  goal = null;
+}
+document.addEventListener("click", e => {
+  const link = e.target.closest("a[data-open]");
+  if (!link) return;
+  goal = $(link.dataset.open);
+  if (link.hash === location.hash) showGoal();
+});
+onhashchange = () => { openTab(currentTab()); scrollTo(0, 0); showGoal(); watchCapture(); watchPackets(); };
+
+/* ------------------------------------------------------------- appearance */
+
+function setTheme(choice) {
+  theme = choice;
+  drawTheme();
+  drawThemeSwitch();
+  keep("theme", theme);
+}
+function drawThemeSwitch() {
+  const b = $("theme-switch");
+  b.title = isDark() ? "Light colors" : "Dark colors";
+  b.setAttribute("aria-label", b.title);
+  b.replaceChildren(icon(isDark() ? "sun" : "moon"));
+  f.theme.value = theme;
+}
+for (const choice of f.theme) choice.onchange = () => setTheme(choice.value);
+$("theme-switch").onclick = () => setTheme(isDark() ? "light" : "dark");
+darkDevice.onchange = onstorage = () => { drawTheme(); drawThemeSwitch(); };
+drawThemeSwitch();
+
+/* --------------------------------------------------------------- drawings */
+
+/* Shapes of a display's segments, on 90 by 180. The meters are simplified from
+ * https://github.com/kedube/ha-animated-appliances. */
+const SEGMENTS = { a: "M13 1H77L61 20H29Z", b: "M87 7V86L80 87 67 77V27Z", c: "M80 93L89 94V172L67 153V103Z", d: "M29 160H61L77 179H13Z",
+  e: "M10 93L23 103V153L1 172V94Z", f: "M3 7L23 27V77L10 87 3 86Z", g: "M25 90L37 81H53L65 90 53 99H37Z" };
+const LIT = ["abcdef", "bc", "abdeg", "abcdg", "bcfg", "acdfg", "acdefg", "abc", "abcdefg", "abcdfg"];
+
+function lcd(text, x, y, w, h, pitch) {
+  let i = -1;
+  return [...text].map(c => {
+    if (c === ".") return `<circle cx="${x + i * pitch + (w + pitch) / 2}" cy="${y + h}" r="1"/>`;
+    const at = `transform="translate(${x + ++i * pitch} ${y}) scale(${w / 90} ${h / 180})"`;
+    return `<path opacity=".07" d="${Object.values(SEGMENTS).join("")}" ${at}/><path d="${[...LIT[c] || ""].map(s => SEGMENTS[s]).join("")}" ${at}/>`;
+  }).join("");
+}
+
+/* What stands on the drawing of a meter. `value` is undefined until it is heard. */
+function face(m, value) {
+  const decimals = m.kind === "water" ? Math.min(2, Math.max(0, Math.ceil(-Math.log10(m.scale)))) : 0;
+  const places = m.kind === "water" ? 8 : 6, known = value !== undefined;
+  // Rounded down, like a display does. The small number is for 0.1 + 0.2.
+  const whole = known ? String(Math.floor(value * 10 ** decimals + 1e-6) % 10 ** places) : "";
+  const text = (x, y, size, content, more = "") => `<text x="${x}" y="${y}" font-size="${size}" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-weight="700" ${more}>${content}</text>`;
+  if (m.kind === "heat") {
+    return `<g fill="#1b1e19">${lcd(whole.padStart(places), 31, 26, 7, 13, 9.4)}${text(60, 46, 5.6, m.unit)}${text(56, 71.5, 7.5, numberOf(m))}</g>`;
+  }
+  if (m.kind === "allocator") return `<g fill="#1b1e19">${lcd(whole.padStart(places), 44.5, 24, 4, 11, 5.4)}${text(60, 56, 6, numberOf(m))}</g>`;
+  if (m.kind === "electric") {
+    return `<g fill="#1b1e19">${lcd(whole.padStart(places), 24, 38, 7.4, 14, 9.6)}${text(89.5, 52, 6, m.unit)}${text(60, 93, 9, numberOf(m))}</g>`;
+  }
+  if (m.kind === "gas") {
+    const digits = whole.padStart(places, known ? "0" : " ");
+    return [...digits].map((c, i) => `<rect x="${36 + i * 8.1}" y="29.5" width="7" height="11" rx=".8" fill="#fbfbf9" stroke="#777f85" stroke-width=".5"/>` + text(39.5 + i * 8.1, 38.2, 8.5, c, 'fill="#16181a"')).join("")
+      + text(60, 91.6, 5.6, numberOf(m), 'fill="#3c4348"');
+  }
+  let digits = whole.padStart(places, known ? "0" : " ");
+  if (decimals && known) digits = digits.slice(0, -decimals) + "." + digits.slice(-decimals);
+  const unit = { gal: "GALLONS", L: "LITERS", "ft³": "CUBIC FEET", "m³": "CUBIC METERS" }[m.unit] || m.unit;
+  return `<g fill="#26332b">${lcd(digits, 24.5, 63, 6.6, 13, 9)}</g>${text(60, 88.5, 5.6, unit, 'fill="#26282a"')}`;
+}
+
+/* --------------------------------------------------------------- readings */
+
+/* The two kinds of transmissions need a different distance to the noise. */
+const strength = (db, protocol) => 1 + (protocol === MBUS || protocol.startsWith("ORION") ? [13, 18, 25] : [-1, 0.5, 2]).filter(limit => db >= limit).length;
+const STRENGTH = ["not heard", "weak", "fair", "good", "strong"];
+function signalBars(level) {
+  const e = el("span", { className: "signal l" + level, title: "Signal: " + STRENGTH[level] }, ...[1, 2, 3, 4].map(i => el("i", { className: i > level ? "off" : "" })));
+  e.setAttribute("role", "img");
+  e.setAttribute("aria-label", e.title);
+  return e;
+}
+
+const HOUR = 3600000;
+let past = null; // what the meters showed at the end of each quarter of an hour
+async function loadHistory() {
+  const slot = () => Math.floor(Date.now() / (past.slot_s * 1000));
+  if (past && past.slot === slot() && Date.now() - past.at < 60000) return;
+  past = await (await api("api/history")).json();
+  past.at = Date.now();
+  past.slot = slot();
+}
+
+/* Use per hour on the clock, oldest first. null: before the app started. */
+function hourly(m, h) {
+  const mine = past && past.meters.find(x => x.id === m.id && x.protocol === m.protocol);
+  if (!mine || readingOf(m, h) === undefined) return null;
+  const values = [...mine.values], n = values.length - 1, ms = past.slot_s * 1000;
+  values[n] = register(m, h);
+  const zone = new Date().getTimezoneOffset() * 60000;
+  const hour = slot => Math.floor((slot * ms - zone) / HOUR), now = hour(past.slot);
+  const bars = Array(24).fill(null);
+  let last = values[0], since = null;
+  for (let i = 1; i <= n; i++) {
+    const slot = past.slot - n + i, bar = 23 - now + hour(slot), v = values[i];
+    if (v !== null && since === null) since = i > 4 ? slot * ms : 0;
+    if (since !== null && bar >= 0) bars[bar] += v === null || last === null ? 0 : Math.max(0, v - last);
+    if (v !== null) last = v;
+  }
+  return { bars, since, start: bar => (now - 23 + bar) * HOUR + zone };
+}
+const clock = (t, minute) => new Date(t).toLocaleTimeString([], { hour: "numeric", ...(minute && { minute }) });
+
+const PHONE = matchMedia("(max-width:730px)");
+let hours = [24, 12, 6].includes(Number(kept("hours"))) ? Number(kept("hours")) : 24;
+let view = kept("view"); // "cards", "rows", or "" until the user chooses
+
+/* Bars to point at, also with the arrow keys. count(): how many there are.
+ * about(i): what bar i stands for, as [value, when]. pointed(i): show that, or what
+ * all of them stand for if i is -1. */
+function barChart(count, about, pointed) {
+  const bars = el("div", { className: "bars", tabIndex: 0 });
+  let over = -1;
+  bars.setAttribute("role", "slider");
+  bars.setAttribute("aria-valuemin", 1);
+  const point = i => {
+    over = i < 0 ? -1 : Math.min(count() - 1, i);
+    [...bars.children].forEach((b, k) => b.classList.toggle("on", k === over));
+    bars.setAttribute("aria-valuenow", over < 0 ? count() : over + 1);
+    bars.setAttribute("aria-valuetext", about(over < 0 ? count() - 1 : over).reverse().join(": "));
+    pointed(over);
+  };
+  bars.onpointermove = bars.onpointerdown = e => {
+    const box = bars.getBoundingClientRect();
+    point(Math.max(0, Math.floor(count() * (e.clientX - box.left) / box.width)));
+  };
+  bars.onpointerleave = e => { if (e.pointerType !== "touch") point(-1); };
+  bars.onfocus = () => { if (bars.matches(":focus-visible")) point(over < 0 ? count() - 1 : over); };
+  bars.onblur = bars.away = () => point(-1);
+  bars.onkeydown = e => {
+    const at = over < 0 ? count() - 1 : over;
+    const to = { Home: 0, End: count() - 1, ArrowLeft: Math.max(0, at - 1), ArrowDown: Math.max(0, at - 1), ArrowRight: at + 1, ArrowUp: at + 1, Escape: -1 }[e.key];
+    if (to !== undefined) { e.preventDefault(); point(to); }
+  };
+  /* `values` as heights up to `most`; empty ones and null have none. */
+  bars.draw = (values, most, label) => {
+    if (bars.children.length !== count()) bars.replaceChildren(...Array.from({ length: count() }, () => el("i")));
+    [...bars.children].forEach((b, i) => b.style.setProperty("--h", values[i] > 0 ? Math.max(4, 100 * values[i] / most) + "%" : 0));
+    bars.setAttribute("aria-valuemax", count());
+    bars.setAttribute("aria-label", label);
+    point(over);
+  };
+  return bars;
+}
+document.addEventListener("pointerdown", e => { for (const bars of document.querySelectorAll(".bars")) if (!bars.contains(e.target)) bars.away(); });
+/* A value and what it is about; without that, just a text. */
+const headline = ([text, when]) => when ? [el("b", { textContent: text }), " " + when] : [text];
+
+function meterCard(m) {
+  const drawing = svg("svg");
+  drawing.setAttribute("viewBox", "0 0 120 120");
+  drawing.setAttribute("class", "face");
+  drawing.setAttribute("aria-hidden", "true");
+  const flag = el("span", { style: "display:contents" }), seen = el("span"), value = el("p", { className: "value big" }), usage = el("p", { className: "usage" }), peak = el("p", { className: "peak" });
+  const ticks = el("div", { className: "ticks" }), amount = v => show(v * m.scale, m.scale) + " " + m.unit;
+  let use = null, total = [""], drawn;
+
+  /* The hour that is pointed at takes the place of the total. */
+  const about = i => {
+    const n = 24 - hours + i, v = use ? use.bars[n] : null;
+    return [v === null ? "No data" : amount(v), use ? `${clock(use.start(n))} – ${n === 23 ? "now" : clock(use.start(n + 1))}` : ""];
+  };
+  const bars = barChart(() => hours, about, i => usage.replaceChildren(...headline(i < 0 || !use ? total : about(i))));
+
+  const opener = el("button", { type: "button", className: "opener" }, icon("down"));
+  opener.setAttribute("aria-label", "Chart of " + m.name);
+  opener.setAttribute("aria-expanded", false);
+  const billed = el("p", { className: "billed num", hidden: true });
+  const card = el("article", { className: "panel meter " + m.kind, tabIndex: -1 },
+    el("div", { className: "card-head" }, el("div", { className: "row" }, kindIcon(m.kind), el("div", { className: "who" }, el("h2", { textContent: m.name }), flag)), seen, opener),
+    el("div", { className: "metrics" }, value, drawing),
+    el("div", { className: "chart-head" }, usage, peak),
+    el("div", { className: "chart" }, bars, ticks), billed);
+  // In the list on a phone, the chart is hidden until the meter is pressed.
+  card.open = open => { opener.setAttribute("aria-expanded", card.classList.toggle("open", open)); };
+  card.onclick = e => { if (opener.offsetParent && !e.target.closest(".flag,.chart")) card.open(); };
+  card.meter = m;
+  card.update = () => {
+    const h = latest(m), late = h && h.age_s > 10800, reading = readingOf(m, h);
+    if (drawn !== reading || !drawing.firstChild) {
+      drawing.innerHTML = `<use href="#m-${m.kind}"/>` + face(m, reading); // numbers and units only
+      drawn = reading;
+    }
+    value.replaceChildren(...(reading !== undefined ? [show(reading, m.scale) + " ", el("small", { textContent: m.unit })] : ["–"]));
+    seen.className = "seen" + (late ? " warn" : "");
+    seen.replaceChildren(signalBars(h && !late ? strength(h.signal_db, m.protocol) : 0), h ? title(ago(h.age_s)) : "Not heard yet");
+    const kind = alertsOf(h)[0], key = kind ? kind.flag : h && (h.leak_now === 0 || h.tells_leaks) ? "ok" : "";
+    if (flag.dataset.key !== key) { // otherwise the button would lose the focus
+      flag.dataset.key = key;
+      flag.replaceChildren(...(kind ? [el("button", { type: "button", className: "flag " + kind.level, onclick: () => showAlerts([m]) }, icon("warn"), kind.flag)]
+        : key ? [el("span", { className: "good" }, icon("check"), "No leak")] : []));
+    }
+
+    const more = reading === undefined ? [] : besides(m, h, reading);
+    billed.hidden = !more.length;
+    if (billed.textContent !== more.join("")) billed.replaceChildren(...more.map(t => el("span", { textContent: t })));
+
+    use = hourly(m, h);
+    const from = 24 - hours, mine = use ? use.bars.slice(from) : [], most = Math.max(0, ...mine);
+    if (!received(m)) total = ["Not received. The app listens to meters elsewhere now."];
+    else if (!h) total = ["Waiting to hear it. This can take a few minutes."];
+    else if (!fits(m, h)) total = ["It sends something else than this kind of meter."];
+    else if (reading === undefined) total = [(STATES[h.state] || "Not read yet") + "."];
+    else if (!use || use.since === null) total = ["No use recorded yet"];
+    else total = [amount(mine.reduce((a, b) => a + b, 0)), use.since > use.start(from) ? "since " + clock(use.since, use.since % HOUR ? "2-digit" : undefined) : `last ${hours} hours`];
+    const step = hours === 6 ? 2 : hours / 4, start = i => use ? clock(use.start(from + i)) : "";
+    // With a single hour, that is the total.
+    peak.textContent = most > 0 && mine.filter(v => v !== null).length > 1 ? `Peak ${amount(most)} at ${start(mine.indexOf(most))}` : "";
+    ticks.replaceChildren(...Array.from({ length: hours / step }, (_, k) => el("span", { textContent: start(k * step), style: `left:${100 * k * step / hours}%` })), el("span", { textContent: "Now" }));
+    bars.draw(mine, most, `${m.name}, use per hour in the last ${hours} hours. ` + (most > 0 ? `Most in one hour: ${amount(most)}, from ${start(mine.indexOf(most))}.` : "None yet."));
+  };
+  return card;
+}
+
+/* What some meters in Europe send besides the reading. */
+function besides(m, h, reading) {
+  const list = [], amount = v => show(v * m.scale, m.scale) + " " + m.unit;
+  if (h.billed !== undefined) {
+    list.push(`${h.billed_on ? "On " + day(h.billed_on) : "Last bill or end of month"}: ${amount(h.billed)}`);
+    if (m.kind !== "allocator") list.push(`${amount(h.raw - h.billed)} since`); // those start again at 0
+  }
+  if (h.room_c !== undefined) list.push(`Room ${h.room_c} °C`);
+  return list;
+}
+
+let cardsFor = "";
+function drawCards() {
+  const want = JSON.stringify(cfg.meters);
+  if (cardsFor !== want) $("cards").replaceChildren(...cfg.meters.map(meterCard));
+  cardsFor = want;
+  for (const card of $("cards").children) card.update();
+  $("options").hidden = !cfg.meters.length;
+  drawAlert();
+}
+
+function drawView() {
+  const rows = view ? view === "rows" : PHONE.matches; // a list shows all meters at once on a phone
+  $("cards").classList.toggle("rows", rows);
+  $("view-rows").setAttribute("aria-pressed", rows);
+  $("view-cards").setAttribute("aria-pressed", !rows);
+}
+for (const v of ["cards", "rows"]) $("view-" + v).onclick = () => {
+  view = v;
+  drawView();
+  keep("view", v);
+};
+PHONE.onchange = drawView;
+drawView();
+
+$("range").value = hours;
+$("range").onchange = () => {
+  hours = Number($("range").value);
+  keep("hours", hours);
+  for (const card of $("cards").children) card.update();
+};
+
+/* ----------------------------------------------------------------- alerts */
+
+/* What meters in Europe warn of, most important first. */
+const LEAK = { flag: "Leak alert", level: "", title: "The meter reports a leak", leak: true,
+  text: "Check toilets, taps and irrigation. It may keep reporting this for some time after the water has stopped." };
+const WARNINGS = {
+  burst: { flag: "Burst alert", level: "bad", title: "Much water is running", leak: true,
+    text: "The meter saw much water flow without a break, as after a pipe has burst. If you find no reason for it, close the main valve and call a plumber." },
+  leak: LEAK,
+  reverse: { flag: "Reverse flow", level: "", title: "It flows backwards",
+    text: "The meter measures flow in the wrong direction. If this happens again, ask a plumber or the company that you get your bills from." },
+  dry: { flag: "No water", level: "", title: "There is no water in the meter",
+    text: "This is normal while the water is shut off. Otherwise there may be air in the pipe, and the meter does not measure right." },
+  tamper: { flag: "Tampering", level: "", title: "The meter reports tampering",
+    text: "It was taken off, opened, or near a magnet. Tell the company that you get your bills from, or the owner of the building." },
+  fault: { flag: "Meter fault", level: "", title: "The meter reports a fault",
+    text: "Its display may show an error code, and its readings may be wrong. Tell the company that you get your bills from, or the owner of the building." },
+  battery: { flag: "Battery low", level: "", title: "Its battery is almost empty",
+    text: "The meter says that its battery is running low. Tell the company that you get your bills from, or the owner of the building." },
+};
+/* What a meter complains about by itself. */
+function alertsOf(h) {
+  if (!h) return [];
+  if (h.warnings) return Object.keys(WARNINGS).filter(k => h.warnings.includes(k)).map(k => WARNINGS[k]);
+  const alert = americanAlert(h);
+  return alert ? [alert] : [];
+}
+function americanAlert(h) {
+  if (h.leak_now > 0 && h.protocol !== "R900") return LEAK;
+  if (h.leak_now > 1) return { flag: "Constant leak", level: "bad", leak: true, title: "Water has not stopped running",
+    text: "The meter saw water flow without a break in the last 24 hours. Look for a running toilet, an open tap or a broken pipe. If you find nothing, ask a plumber." };
+  if (h.leak_now > 0) return { flag: "Leak alert", level: "", leak: true, title: "Leak on and off",
+    text: "The meter reports a leak that came and went in the last 24 hours. Check toilets, taps and irrigation. It may keep reporting this for a day after the water has stopped." };
+  if (h.backflow > 0) return { flag: "Backflow", level: "", water: true, title: "Water flowed backwards",
+    text: "The meter saw water flow back towards the street in the last 35 days. If this happens again, ask your water company or a plumber about it." };
+}
+const alerted = () => cfg.meters.filter(m => alertsOf(latest(m)).length);
+
+function drawAlert() {
+  const list = alerted().map(m => alertsOf(latest(m))[0]);
+  const text = !list.length ? "" : plural(list.length, (list.every(a => a.leak) ? "leak " : list.every(a => a.leak || a.water) ? "water " : "") + "alert");
+  $("alert").hidden = !text;
+  $("alert").classList.toggle("bad", list.some(a => a.level));
+  if ($("alert").textContent !== text) $("alert").replaceChildren(icon("warn"), text, icon("next"));
+}
+function showAlerts(meters) {
+  meters = meters.filter(m => alertsOf(latest(m)).length);
+  if (!meters.length) return;
+  $("leaks-title").textContent = meters.length === 1 ? meters[0].name : "Alerts";
+  $("leaks-list").replaceChildren(...meters.map(m => {
+    return el("li", {}, ...(meters.length > 1 ? [el("b", { textContent: m.name })] : []),
+      ...alertsOf(latest(m)).flatMap(a => [el("h3", { className: a.level || "warn" }, icon("warn"), a.title), el("p", { textContent: a.text })]),
+      el("button", { type: "button", className: "main", onclick: () => findCard(m) }, "View meter", icon("next")));
+  }));
+  $("leaks").showModal();
+}
+function findCard(m) {
+  $("leaks").close();
+  const card = [...$("cards").children].find(c => c.meter.id === m.id && c.meter.protocol === m.protocol);
+  if (!card) return;
+  card.open(true);
+  card.focus({ preventScroll: true });
+  card.scrollIntoView({ block: "center" });
+  card.classList.add("found");
+  setTimeout(() => card.classList.remove("found"), 2000);
+}
+$("alert").onclick = () => showAlerts(alerted());
+$("leaks-close").onclick = () => $("leaks").close();
+$("leaks").onclick = e => { if (e.target === $("leaks")) $("leaks").close(); }; // beside it
+
+// Finding the Airspy and logging in to the broker take a moment.
+const starting = () => status.uptime_s < 30 && (!status.receiver.streaming || !status.mqtt_connected);
+
+/* What the user should do something about, most important first. */
+function findProblems() {
+  if (starting()) return [];
+  const s = status, r = s.receiver, list = [];
+  const add = (text, tab, group) => list.push({ text, tab, group });
+  if (!r.streaming) {
+    add(r.state === "Waiting for Airspy" ? "The radio is not connected. Plug the Airspy into a USB port of the computer that Home Assistant runs on." : r.state + ".");
+  } else {
+    if (r.clip_percent > 0.5 && !tuning()) add("The radio signal is too strong. Lower the gain.", "radio", "g-gain");
+  }
+  if (!s.mqtt_connected) add("Home Assistant is not getting readings. " + (s.mqtt_problem || "The MQTT broker does not answer."), "settings", "g-mqtt");
+  for (const m of cfg.meters) {
+    const h = latest(m), name = `“${m.name}”`;
+    if (!received(m)) add(`${name} is not received, as the app listens to other meters now.`, "meters");
+    else if (!fits(m, h)) add(`${name} sends ${h.measures === "units" ? "units of a heat cost allocator" : h.measures}. Choose another kind of meter for it.`, "meters");
+    else if (h && h.raw === undefined && h.state === "needs_key") add(`${name} encrypts its readings. Enter its key.`, "meters");
+    else if (h && h.raw === undefined && h.state === "wrong_key") add(`The key of ${name} does not fit.`, "meters");
+    else if (h && h.raw === undefined && h.state.startsWith("unknown") && !cfg.mqtt_raw) add(`${name} is heard, but the app does not know its ${h.state === "unknown_code" ? "encryption" : "format"} yet. You can pass its raw messages on to wmbusmeters, which knows more meters.`, "settings", "g-mqtt");
+  }
+  if (r.streaming) for (const text of s.system.problem.split("\n").filter(Boolean)) add(text);
+  return list;
+}
+
+function drawStatus() {
+  const s = status, list = reachable ? findProblems() : [];
+  $("health").hidden = reachable && !list.length;
+  if (!reachable) {
+    say("chip", "No connection", "chip warn");
+    $("chip-link").href = "#readings";
+    $("headline").textContent = "The app does not answer";
+    $("problems").replaceChildren(el("li", { className: "dim", textContent: "It may be restarting. If this goes on, see whether the app is running in Home Assistant." }));
+    return;
+  }
+  const r = s.receiver;
+  const steps = [
+    ["Plug in the Airspy, with its antenna", r.streaming],
+    ["Add your meters", cfg.meters.length, "meters"],
+    ["Connect to Home Assistant", s.mqtt_connected, "settings", "g-mqtt"],
+  ];
+  const link = (text, tab, group) => {
+    const a = el("a", { className: "button", href: "#" + tab, textContent: text });
+    if (group) a.dataset.open = group;
+    return a;
+  };
+  const ready = cfg.meters.length > 0; // after that, only problems are shown
+  $("start").hidden = ready;
+  if (!ready) {
+    $("steps").replaceChildren(...steps.map(([text, done, tab, group], i) => el("li", { className: "row" },
+      el("span", { className: "step" + (done ? " done" : ""), textContent: done ? "✓" : i + 1 }),
+      el("span", { className: "grow " + (done ? "dim" : ""), textContent: text }),
+      done ? el("span", { className: "small dim", textContent: "Done" }) : tab ? link("Set up", tab, group) : "")));
+  }
+  if (starting()) say("chip", "Starting", "chip");
+  else say("chip", list.length ? "Needs attention" : ready ? "Online" : "Setting up", "chip " + (list.length || !ready ? "warn" : "ok"));
+  // Only what needs attention leads somewhere.
+  if (!starting() && (list.length || !ready)) $("chip-link").href = "#readings";
+  else $("chip-link").removeAttribute("href");
+  $("headline").textContent = plural(list.length, "thing") + (list.length === 1 ? " needs" : " need") + " your attention";
+  $("problems").replaceChildren(...list.map(p => el("li", { className: "row" }, el("span", { className: "grow", textContent: p.text }),
+    ...(p.tab ? [link("Open", p.tab, p.group)] : []))));
+
+  drawRegion();
+  drawCaptureShort(s.capturing);
+  drawStates();
+  drawGain();
+  drawSpots();
+  drawTuning();
+  drawSystem();
+}
+
+/* What the closed parts of the settings say about themselves. */
+function drawStates() {
+  status.mqtt_connected ? say("mqtt-state", "Connected", "state ok") : say("mqtt-state", "Not connected", "state warn");
+}
+
+/* ----------------------------------------------------------------- system */
+
+const running = s => s < 5400 ? plural(Math.round(s / 60), "minute") : s < 172800 ? plural(Math.round(s / 3600), "hour") : plural(Math.round(s / 86400), "day");
+const day = text => new Date(text + "T12:00").toLocaleDateString([], { dateStyle: "medium" });
+/* One row per limited resource: [name, note, percent used, text, warn from, bad from] */
+function loads() {
+  const r = status.receiver;
+  return r.streaming ? [["Processor", "Radio, share of one core", r.dsp_load, Math.round(r.dsp_load) + "%", 80, 95]] : [];
+}
+
+/* A name and a value above a bar. */
+function loadLine(name, value, percent, level) {
+  const bar = el("i");
+  bar.style.width = Math.min(100, percent) + "%";
+  return el("li", { className: "load" }, el("div", { className: "top-line" }, name, el("b", { className: "num " + level, textContent: value })), el("div", { className: "track " + level }, bar));
+}
+
+function drawSystem() {
+  const y = status.system, r = status.receiver, q = status.mqtt;
+  const levels = loads().map(([, , percent, , warn, bad]) => percent >= bad ? "bad" : percent >= warn ? "warn" : "");
+  const total = Object.values(r.messages).reduce((a, b) => a + b, 0);
+  const high = levels.some(Boolean);
+  say("system-state", y.problem || (high ? "The processor is very busy." : "Everything is fine."), y.problem || high ? "warn" : "ok");
+  $("loads").replaceChildren(...loads().map(([name, note, percent, text], i) => {
+    const level = levels[i], line = loadLine(el("span", {}, name + " ", el("span", { className: "small dim", textContent: note })), text + (level ? ", high" : ""), percent, level);
+    for (const [k, v] of Object.entries({ role: "meter", "aria-label": name, "aria-valuemin": 0, "aria-valuemax": 100, "aria-valuenow": Math.round(percent), "aria-valuetext": text })) line.lastChild.setAttribute(k, v);
+    return line;
+  }));
+  $("details").replaceChildren(...details({
+    Radio: tuning() ? "Automatic tuning" : r.streaming ? ["Receiving on " + station(cfg), "ok"] : [r.state, "warn"],
+    ...(r.streaming && { Samples: `${r.rate_percent}% received`, Signal: `${minus(r.level_dbfs)} dBFS, ${r.clip_percent}% clipping` }),
+    "Meters heard": status.heard.length,
+    Packets: `${total.toLocaleString()} (${Object.entries(r.messages).map(([k, v]) => `${k}\u00a0${v.toLocaleString()}`).join(", ")})`,
+    Airspy: r.firmware || "–",
+    "Home Assistant": status.mqtt_connected ? ["Connected" + (q && q.connected_s >= 60 ? " for " + running(q.connected_s) : ""), "ok"] : ["Not connected" + (status.mqtt_problem && ". " + status.mqtt_problem), "warn"],
+    ...(q && { "MQTT broker": q.broker + (cfg.mqtt_uri ? "" : ", automatic"), Encryption: q.tls ? `TLS, checked with ${q.own_certificate ? "your own" : "a public"} certificate` : "None" }),
+  }));
+  const rows = {
+    Uptime: running(status.uptime_s),
+    Clock: new Date(status.time * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }),
+    Version: status.version,
+  };
+  $("system-details").replaceChildren(...details(rows));
+}
+
+function showGain() {
+  $("gain-value").textContent = f.gain.value;
+  $("gain-state").textContent = `${f.gain.value} of ${f.gain.max}, ${show(Number(f.freq.value), 0.001)} MHz`;
+  f.gain.style.setProperty("--at", 100 * f.gain.value / f.gain.max + "%");
+}
+
+function drawGain() {
+  const r = status && status.receiver;
+  showGain();
+  if (!r || !r.streaming || tuning()) return say("gain-hint", "", "small");
+  r.clip_percent > 0.5 ? say("gain-hint", `Too strong right now (${r.clip_percent}% distorted). Lower the gain.`, "small warn")
+    : say("gain-hint", `Signal is fine right now (${r.clip_percent}% distorted).`, "small ok");
+}
+
+/* --------------------------------------------------------------- antenna */
+
+/* Counts how often each meter is heard at one spot of the antenna. */
+let spot = null, bestSpot = null, moved = false; // moved: since the page was opened
+const spotSeconds = s => Math.max(1, s.uptime - s.start);
+const perMinute = (s, n) => 60 * n / spotSeconds(s);
+const ALL = "all";
+const mineOnly = s => { const keys = Object.keys(s.rows).filter(k => k !== ALL); return (keys.length ? keys : [ALL]).reduce((n, k) => n + s.rows[k].n, 0); };
+
+function measureSpot() {
+  const r = status.receiver, radio = [cfg.freq_hz, cfg.gain, cfg.iq_rate, JSON.stringify(cfg.meters)].join();
+  const counts = { [ALL]: { count: Object.values(r.messages).reduce((a, b) => a + b, 0) } };
+  for (const m of cfg.meters) counts[m.protocol + " " + m.id] = latest(m) || { count: 0 };
+  if (spot && (spot.radio !== radio || status.uptime_s < spot.uptime || !r.streaming || tuning())) { spot = bestSpot = null; moved = true; }
+  if (!r.streaming || tuning()) return;
+  if (!spot) spot = { radio, start: status.uptime_s, rows: {} };
+  spot.uptime = status.uptime_s;
+  for (const [k, h] of Object.entries(counts)) {
+    const row = spot.rows[k] ||= { before: h.count, last: h.count, n: 0, sum: 0, samples: 0 };
+    if (h.count > row.last && h.snr_db !== undefined) { row.sum += h.snr_db; row.samples++; }
+    row.last = h.count;
+    row.n = Math.max(0, h.count - row.before);
+  }
+}
+
+function drawSpots() {
+  measureSpot();
+  // Until this spot is measured, the average since the start says more than nothing.
+  const average = spot && !moved && spotSeconds(spot) < 60 && status.uptime_s > 180;
+  const all = Object.values(status.receiver.messages).reduce((a, b) => a + b, 0);
+  $("now-title").textContent = average ? "Average" : "Now";
+  $("best-title").hidden = !bestSpot;
+  $("new-spot").disabled = !spot;
+  const names = [...cfg.meters.map(m => [m.protocol + " " + m.id, m.name, latest(m), m.protocol]), [ALL, "All meters nearby", { count: all }]];
+  $("spots").replaceChildren(...names.map(([key, name, h, protocol]) => {
+    const row = spot && spot.rows[key], best = bestSpot && bestSpot.rows[key];
+    return el("tr", {}, el("td", { textContent: name }),
+      el("td", {}, ...(key === ALL ? [] : [signalBars(row && row.samples ? strength(row.sum / row.samples, protocol) : average && h ? strength(h.signal_db, protocol) : 0)])),
+      average ? el("td", { textContent: (h ? 60 * h.count / status.uptime_s : 0).toFixed(1) }) : el("td", { textContent: row && spotSeconds(spot) >= 20 ? perMinute(spot, row.n).toFixed(1) : "…" }),
+      ...(bestSpot ? [el("td", { className: "dim", textContent: best ? perMinute(bestSpot, best.n).toFixed(1) : "–" })] : []));
+  }));
+  if (!spot) {
+    $("spot-time").textContent = "";
+    return say("spot-result", tuning() ? "Paused during the automatic tuning." : "The radio is not receiving.", "dim");
+  }
+  const s = spotSeconds(spot);
+  $("spot-time").textContent = `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")} at this spot`;
+  if (average) return say("spot-result", "The average since the app started. Listening at this spot…", "dim");
+  if (!bestSpot) return say("spot-result", s < 120 ? "Listening…" : "Enough for this spot. Move the antenna, then press New spot.", "dim");
+  // Chance alone makes the numbers differ by this much.
+  const a = perMinute(spot, mineOnly(spot)), b = perMinute(bestSpot, mineOnly(bestSpot));
+  const chance = Math.sqrt(60 * a / s + 60 * b / spotSeconds(bestSpot));
+  if (s < 60) say("spot-result", "Listening…", "dim");
+  else if (a - b > chance) say("spot-result", "✓ Better than the best spot before.", "ok");
+  else if (b - a > chance) say("spot-result", "Worse than the best spot before.", "warn");
+  else say("spot-result", s < 120 ? "About the same so far." : "About the same as the best spot before.", "dim");
+}
+
+$("new-spot").onclick = () => {
+  // Too short a time says nothing.
+  if (spotSeconds(spot) >= 60 && (!bestSpot || perMinute(spot, mineOnly(spot)) > perMinute(bestSpot, mineOnly(bestSpot)))) bestSpot = spot;
+  spot = null;
+  moved = true;
+  drawSpots();
+};
+
+/* ------------------------------------------------------- automatic tuning */
+
+const europe = () => cfg.region === "europe";
+const tuning = () => status && status.tuning && !status.tuning.result;
+const station = t => `${show(t.freq_hz / 1e6, 0.001)} MHz, gain ${t.gain}`;
+const minutes = s => s < 90 ? "1 minute" : Math.round(s / 60) + " minutes";
+
+function drawTuning() {
+  const t = status.tuning, on = tuning(), tries = t ? t.tries : [];
+  $("tune-what").textContent = europe() ? "Listens with different gains" : "Listens on different frequencies and gains";
+  $("tune-time").textContent = europe() ? "about half an hour" : cfg.iq_rate > 3e6 ? "about 40 minutes" : "about an hour";
+  $("tune").textContent = on ? "Stop" : t ? "Start again" : "Start";
+  $("tune").disabled = !on && (!status.receiver.streaming || dirty());
+  $("tune-bar").hidden = !on;
+  const kept = t && t.result === "changed" && cfg.freq_hz === t.after.freq_hz && cfg.gain === t.after.gain;
+  $("tune-back").hidden = !kept;
+  if (!t) return say("tune-state", "");
+  if (on) {
+    $("tune-bar").value = t.done_s / (t.done_s + t.left_s);
+    say("tune-state", (t.now ? `Listening on ${station(t.now)}. ` : "") + `At most ${minutes(t.left_s)} left.`);
+  } else {
+    $("tune-back").textContent = "Go back to " + station(t.before);
+    const texts = {
+      changed: [(kept ? `✓ Now set to ${station(t.after)}.` : `Best was ${station(t.after)}, which is not set now.`) +
+        ` Your meters were heard ${t.after.per_minute} times a minute there, and ${t.before.per_minute} times with ${station(t.before)}.`, kept ? "ok" : "dim"],
+      same: ["✓ Your settings are already the best. Nothing was changed.", "ok"],
+      stopped: ["Stopped. Nothing was changed.", "dim"],
+      "no radio": ["The radio stopped receiving. Nothing was changed.", "bad"],
+      "not saved": ["The app could not save the new settings.", "bad"],
+    };
+    say("tune-state", ...(texts[t.result] || [t.result]));
+  }
+  const most = Math.max(...tries.map(x => x.per_minute), 1), chosen = !on && t.result !== "stopped" ? station(t.after) : "";
+  $("tune-tries").replaceChildren(...tries.map(x => {
+    const is = station(x) === chosen;
+    return loadLine(el("span", { className: is ? "ok" : "", textContent: station(x) + (is ? " ✓" : "") }), x.too_strong ? "too strong" : x.per_minute + " a minute", 100 * x.per_minute / most, x.too_strong ? "warn" : "");
+  }));
+}
+
+$("tune").onclick = async () => {
+  $("tune").disabled = true;
+  say("tune-result", "");
+  try { await api("api/tune", tuning() ? { stop: true } : {}); } catch (e) { say("tune-result", reason(e), "bad"); }
+  refresh();
+};
+$("tune-back").onclick = async () => {
+  const { freq_hz, gain } = status.tuning.before;
+  try {
+    await api("api/config", { freq_hz, gain });
+    await load();
+    say("tune-result", "");
+  } catch (e) { say("tune-result", reason(e), "bad"); }
+  refresh();
+};
+
+/* ----------------------------------------------------------------- region */
+
+const DEFAULT_RADIO = { america: { freq: 912.6, iq_rate: "6000000", gain: 18 }, europe: { freq: 868.95, iq_rate: "3000000", gain: 18 } };
+const ORION_MHZ = 916.45;
+
+/* What is different for the meters that the app listens to now. */
+function drawRegion() {
+  const types = Object.keys(status.receiver.messages);
+  $("packet-types").textContent = "Everything the app can read, also from your neighbors' meters. " + (europe() ? "T1 and C1 are the two ways in which wireless M-Bus meters send."
+    : `SCM, SCM+ and IDM come from Itron meters, R900 from Neptune water meters${cfg.orion ? ", ORION from Badger water meters" : ""}.`);
+  $("cap-types").textContent = europe() ? "The app reads wireless M-Bus meters that send in mode T1 or C1. If it hears yours but cannot read it, add it to your meters first, as raw data is only recorded for those. Then"
+    : `The app reads meters that send ${types.slice(0, -1).join(", ")} or ${types.at(-1)}. To ask for another one,`;
+  $("find-help").textContent = europe() ? "Type at least 3 digits of the number that is printed on your meter, often below a bar code."
+    : "Type the number your meter shows right now, at least 4 digits, or 3 digits of its radio ID. The number printed on a meter is often not the ID it sends.";
+  $("find").placeholder = europe() ? "Number, for example 12345678" : "Reading or ID, for example 44526";
+  $("find").setAttribute("aria-label", europe() ? "Meter number" : "Reading or ID");
+  if ($("cap-type").options.length !== types.length + 1) $("cap-type").replaceChildren($("cap-type").options[0], ...types.map(t => el("option", { textContent: t })));
+}
+
+/* What the choice in the form means. */
+function showRegion() {
+  const there = f.region.value === "europe", mhz = Number(f.freq.value), reach = f.iq_rate.value / 1e6 * 0.45;
+  $("region-hint").textContent = (there ? "Wireless M-Bus on 868.95 MHz, which most European meters use that send their readings by radio. " : "SCM, SCM+, IDM and R900, around 912 MHz. ")
+    + (f.region.value !== cfg.region ? "Save to listen to these meters." : "");
+  $("orion-line").hidden = there;
+  $("raw-line").hidden = !there;
+  $("orion-hint").hidden = there || !f.orion.checked;
+  // Drawn again only if it changes: leaving another field calls this, too, just before a click on the button arrives.
+  const deaf = Math.abs(mhz - ORION_MHZ) > reach && mhz;
+  if ($("orion-hint").dataset.deaf === String(deaf)) return;
+  $("orion-hint").dataset.deaf = deaf;
+  $("orion-hint").replaceChildren(...(deaf ? [`Older ones send on ${ORION_MHZ} MHz, which the app does not hear with its center frequency of ${show(mhz, 0.001)} MHz. `,
+    el("button", { type: "button", className: "link", textContent: "Use 915.5 MHz", onclick: () => { f.freq.value = 915.5; changed(); } }), ". "] : []),
+    "Newer ones (ORION Endpoint) change their frequency all the time, so the app only hears some of their messages.");
+}
+f.region.onchange = () => {
+  const usual = f.region.value === cfg.region ? { freq: cfg.freq_hz / 1e6, iq_rate: cfg.iq_rate, gain: cfg.gain } : DEFAULT_RADIO[f.region.value];
+  for (const k in usual) f[k].value = usual[k];
+};
+
+/* ------------------------------------------------------ packet statistics */
+
+let rate = null, rateBusy = false;
+const addUp = list => list.reduce((a, b) => a + b, 0);
+/* The packets of one step of the chart, and when it began. */
+const inStep = i => [rate.all[i] === null ? "No data" : plural(rate.all[i], "packet"),
+  "at " + new Date(rate.started + (Math.floor(rate.now_ms / rate.step_ms) - rate.steps + 1 + i) * rate.step_ms).toLocaleTimeString()];
+const rateBars = barChart(() => rate ? rate.steps : 0, i => rate ? inStep(i) : [""],
+  i => { if (rate) $("rate-now").replaceChildren(...headline(i < 0 ? rate.total : inStep(i))); });
+$("rate-chart").replaceWith(rateBars);
+
+/* Once a second while the page is open. */
+async function watchPackets() {
+  if (rateBusy || document.hidden || currentTab() !== "radio" || !cfg || !$("busy").hidden) return;
+  rateBusy = true;
+  try {
+    const next = await (await api("api/packets")).json(), started = Date.now() - next.now_ms;
+    // Replies take a little longer or shorter each time, which must not move the times in the chart.
+    next.started = rate && Math.abs(started - rate.started) < 2000 ? rate.started : started;
+    const { types, steps } = next, n = types[0].counts.length;
+    next.minute = types.map(t => addUp(t.counts.slice(-1 - 60000 / next.step_ms, -1))); // full steps only
+    next.all = Array.from({ length: steps }, (_, i) => i < steps - n ? null : addUp(types.map(t => t.counts[i - steps + n])));
+    next.total = status && !status.receiver.streaming ? ["The radio is not receiving."] : [plural(addUp(next.minute), "packet"), "in the last minute"];
+    rate = next;
+    drawPackets();
+  } catch (e) { /* the top of the page says when the app does not answer */ }
+  rateBusy = false;
+}
+setInterval(watchPackets, 1000);
+
+function drawPackets() {
+  const { types, minute, steps, step_ms } = rate, most = Math.max(...minute, 1);
+  const highest = Math.max(...rate.all), top = [10, 20, 30, 40, 60, 80, 100, 200, 400].find(x => x >= highest) || highest;
+  $("rate-scale").replaceChildren(...[top, top / 2, 0].map((x, i) => el("span", { textContent: x, style: `top:${50 * i}%` })));
+  rateBars.draw(rate.all, top, `Packets every ${step_ms / 1000} seconds in the last ${steps * step_ms / 60000} minutes. ${addUp(minute)} in the last minute.`);
+  const line = (name, now, all, bar) => el("tr", {}, el("td", { textContent: name }), el("td", { className: "share" }, ...bar),
+    el("td", { textContent: now.toLocaleString() }), el("td", { textContent: all.toLocaleString() }));
+  $("rate-types").replaceChildren(...types.map((t, i) => line(t.protocol, minute[i], t.total,
+    [el("div", { className: "track" }, el("i", { style: `width:${100 * minute[i] / most}%` }))])), line("All", addUp(minute), addUp(types.map(t => t.total)), []));
+}
+
+/* --------------------------------------------------------- packet capture */
+
+let cap = { on: false }, packets = [], capBusy = false, capStarting = false, waveOf = 0;
+const CAP_KEEP = 4000, CAP_SHOW = 100; // as many as the app keeps, and as the list shows
+const BIN_US = 4;
+
+/* Fetches what is new. A long recording takes seconds, so the page keeps showing
+ * the state before until all of it is here. */
+async function loadCapture() {
+  let c = cap, list = packets, next;
+  do {
+    next = await (await api("api/capture?after=" + (c.after || 0))).json();
+    if (next.from !== c.from) { // another recording
+      const old = c.after;
+      list = [];
+      c = { from: next.from };
+      if (old) { next.more = true; continue; }
+    }
+    list = list.concat((next.packets || []).map(p => ({ ...p, time: Date.now() - (next.now - p.t) }))).slice(-CAP_KEEP);
+    c = next;
+  } while (next.more);
+  if (c.from !== cap.from) waveOf = 0;
+  cap = c; packets = list;
+}
+async function watchCapture() {
+  if (capBusy || document.hidden || currentTab() !== "radio" || !$("g-capture").open || !cfg || !$("busy").hidden) return;
+  capBusy = true;
+  try { await loadCapture(); drawCapture(); } catch (e) { say("cap-result", reason(e), "bad"); }
+  capBusy = false;
+}
+setInterval(() => { if (cap.on || cap.from === undefined || (status && status.capturing)) watchCapture(); }, 2000);
+$("g-capture").ontoggle = () => watchCapture();
+const drawCaptureShort = on => on ? say("cap-short", "Recording", "state ok") : say("cap-short", "If a meter is missing", "state dim");
+
+const mineOf = p => p.ok && cfg.meters.find(m => m.id === p.id && (m.protocol === MBUS || packetType(m.protocol) === p.protocol));
+function shown() {
+  const which = $("cap-show").value, type = $("cap-type").value, find = $("cap-find").value.toLowerCase().replace(/[\s,]/g, "");
+  return packets.filter(p => (!type || p.protocol === type) && (!which || (which === "mine" ? mineOf(p) : p.ok === (which === "ok")))
+    && (!find || String(p.id).includes(find) || String(p.raw_reading).includes(find) || p.raw.includes(find)));
+}
+const timeOf = ms => new Date(ms).toLocaleTimeString();
+const span = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+
+function drawCapture() {
+  const some = cap.from !== undefined;
+  drawCaptureShort(cap.on);
+  $("cap-start").disabled = capStarting;
+  $("cap-start").textContent = cap.on ? "Stop" : some ? "Start again" : "Start";
+  $("cap-start").className = cap.on || !some ? "main" : "";
+  $("cap-packets").hidden = $("cap-save").hidden = !some;
+  $("cap-signals").hidden = !some || europe(); // the receiver for Europe does not look for others
+  if (!some) return say("cap-state", "");
+  say("cap-state", `${cap.on ? "Recording" : "Recorded"} for ${span((cap.to - cap.from) / 1000)}: ${plural(cap.read, "packet")} read, ${cap.damaged} damaged${europe() ? "" : ", " + plural(cap.unknown, "unknown signal")}.`, cap.on ? "ok" : "");
+  const list = shown();
+  if ($("cap-save").dataset.busy !== "1") $("cap-save").textContent = `Download ${plural(list.length, "packet")}` + (europe() ? "" : `, ${plural(cap.signals.length, "signal")}`);
+  $("cap-count").textContent = !packets.length ? "Nothing yet." : !list.length ? "None of the packets matches."
+    : list.length > CAP_SHOW ? `The latest ${CAP_SHOW} of ${list.length} packets.` : plural(list.length, "packet") + ".";
+  if (!getSelection().toString()) $("cap-list").replaceChildren(...list.slice(-CAP_SHOW).reverse().map(p => {
+    const mine = mineOf(p);
+    return el("tr", {}, el("td", { textContent: timeOf(p.time) }),
+      el("td", { className: p.ok ? "" : "warn", textContent: p.protocol + (p.ok ? "" : ", damaged") }),
+      el("td", { className: p.ok ? "" : "dim", textContent: p.id + (p.ok ? "" : " ?"), title: mine ? mine.name : "" }, ...(mine ? [el("div", { className: "dim", textContent: mine.name })] : [])),
+      el("td", { className: p.ok && p.raw_reading !== undefined ? "" : "dim", textContent: p.raw_reading !== undefined ? p.raw_reading + (p.ok ? "" : " ?") : p.ok && mine && p.state !== "read" ? STATES[p.state] : "–" }),
+      el("td", { textContent: p.snr_db + " dB" }), el("td", { className: "raw" + (p.raw ? "" : " dim"), textContent: p.raw.replace(/../g, "$& ").trim() || "Only kept for your meters" }));
+  }));
+  $("cap-unknown").textContent = "Signals that are switched on and off like those of the supported meters, but are none of them. A meter of another type would be here. "
+    + (!cap.unknown ? "None so far." : cap.unknown > cap.signals.length ? `The strongest ${cap.signals.length} are kept.` : "")
+    + (cap.others ? ` Signals of a kind that this receiver cannot read are only counted: ${cap.others} so far.` : "");
+  const drawn = cap.signals.map(s => s.n).sort() + "/" + waveOf;
+  if ($("cap-strong").dataset.drawn === drawn) return;
+  $("cap-strong").dataset.drawn = drawn;
+  $("cap-strong").replaceChildren(...cap.signals.sort((a, b) => b.snr_db - a.snr_db).map(s => el("tr", {},
+    el("td", { textContent: timeOf(Date.now() - (cap.now - s.t)) }), el("td", { textContent: s.ms + " ms" }), el("td", { textContent: s.snr_db + " dB" }),
+    el("td", {}, el("button", { type: "button", className: "link", textContent: waveOf === s.n ? "Shown above" : "View", onclick: () => drawWave(s) })))));
+}
+for (const id of ["cap-show", "cap-type", "cap-find"]) $(id).addEventListener("input", () => drawCapture());
+
+const envelope = async s => new Uint8Array(await (await api("api/capture/signal?n=" + s.n)).arrayBuffer());
+
+/* Length of the shortest pulses in µs, or 0 if there is no telling. */
+function pulse(bins) {
+  const smooth = Array.from(bins, (v, i) => (v + (bins[i - 1] ?? v) + (bins[i + 1] ?? v)) / 3), sorted = [...smooth].sort((a, b) => a - b);
+  const middle = (sorted[Math.floor(sorted.length * .1)] + sorted[Math.floor(sorted.length * .9)]) / 2, edges = [];
+  for (let i = 1; i < smooth.length; i++) {
+    if (smooth[i - 1] < middle !== smooth[i] < middle) edges.push(i - 1 + (middle - smooth[i - 1]) / (smooth[i] - smooth[i - 1]));
+  }
+  const runs = edges.slice(1).map((e, i) => e - edges[i]).filter(r => r > 2).sort((a, b) => a - b);
+  if (runs.length < 12) return 0;
+  const about = runs[Math.floor(runs.length / 4)], near = runs.filter(r => r > about * .7 && r < about * 1.4);
+  return near.reduce((a, b) => a + b, 0) / near.length * BIN_US;
+}
+async function drawWave(s) {
+  try {
+    const bins = await envelope(s), us = pulse(bins);
+    let path = "M0 110";
+    bins.forEach((v, i) => { path += `L${i} ${(108 - v * 104 / 255).toFixed(1)}`; });
+    const wave = svg("svg"), line = svg("path");
+    wave.setAttribute("class", "wave"); wave.setAttribute("width", bins.length); wave.setAttribute("height", 110);
+    wave.setAttribute("role", "img"); wave.setAttribute("aria-label", `Strength of the signal during ${s.ms} ms`);
+    line.setAttribute("d", path + `L${bins.length} 110Z`);
+    wave.append(line);
+    $("cap-wave").replaceChildren(wave);
+    $("cap-wave").hidden = false;
+    $("cap-wave").scrollLeft = 300; // before that it is quiet
+    waveOf = s.n;
+    drawCapture();
+    say("cap-pulse", `${s.ms} ms at ${s.snr_db} dB. ` + (us ? `The shortest pulses take about ${us.toFixed(us < 100 ? 1 : 0)} µs; those of the supported meters take 30.5 µs.` : "It has too few pulses to tell their length."), "dim small");
+  } catch (e) { say("cap-pulse", reason(e), "bad small"); }
+}
+
+$("cap-start").onclick = async () => {
+  const stop = cap.on;
+  $("cap-start").disabled = capStarting = true;
+  say("cap-result", "");
+  while (capBusy) await wait(50);
+  capBusy = true;
+  try {
+    await api("api/capture", stop ? { stop: true } : {});
+    if (!stop) { $("cap-wave").hidden = true; say("cap-pulse", "", "dim small"); }
+    await loadCapture();
+  } catch (e) { say("cap-result", reason(e), "bad"); }
+  capBusy = capStarting = false;
+  drawCapture();
+};
+
+$("cap-save").onclick = async () => {
+  const list = shown(), button = $("cap-save"), signals = [];
+  button.disabled = true; button.dataset.busy = "1";
+  say("cap-result", "");
+  try {
+    const wanted = [...cap.signals];
+    for (const s of wanted) {
+      button.textContent = `Fetching signal ${signals.length + 1} of ${wanted.length}`;
+      try {
+        const bins = await envelope(s);
+        let text = "";
+        bins.forEach(v => { text += String.fromCharCode(v); });
+        signals.push({ time: new Date(Date.now() - (cap.now - s.t)).toISOString(), ms: s.ms, snr_db: s.snr_db, pulse_us: Math.round(pulse(bins) * 10) / 10, envelope: btoa(text) });
+      } catch (e) { if (!e.shown) throw e; /* a stronger one took its place */ }
+    }
+    const { region, orion, freq_hz, iq_rate, gain, bias_tee } = cfg, { firmware, level_dbfs, clip_percent, rate_percent } = status.receiver;
+    const head = { type: "sdr-meter-reader capture", version: status.version, saved: new Date().toISOString(),
+      radio: { region, orion, freq_hz, iq_rate, gain, bias_tee, airspy: firmware, level_dbfs, clip_percent, rate_percent },
+      seconds: Math.round((cap.to - cap.from) / 1000), read: cap.read, damaged: cap.damaged, unknown: cap.unknown, others: cap.others, envelope_rate: 1e6 / BIN_US };
+    // One packet on each line, for reading it in an editor.
+    const lines = rows => rows.length ? "[\n" + rows.map(r => JSON.stringify(r)).join(",\n") + "\n]" : "[]";
+    const text = JSON.stringify(head, null, 1).slice(0, -2) + `,\n "packets": ${lines(list.map(({ t, time, ...p }) => ({ time: new Date(time).toISOString(), ...p })))},\n "signals": ${lines(signals)}\n}\n`;
+    const link = el("a", { href: URL.createObjectURL(new Blob([text], { type: "application/json" })), download: `meter-capture-${new Date().toISOString().slice(0, 16).replace(/[T:]/g, "-")}.json` });
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+    say("cap-result", "✓ Saved to your downloads.", "ok");
+  } catch (e) { say("cap-result", reason(e), "bad"); }
+  button.disabled = false; button.dataset.busy = "";
+  drawCapture();
+};
+
+/* -------------------------------------------------------------- my meters */
+
+function addMeter(m, open) {
+  const key = m.protocol + " " + m.id, mbus = m.protocol === MBUS;
+  if ([...$("my-meters").children].some(d => d.dataset.key === key)) return;
+  const field = (label, input, hint) => el("label", {}, label + " ", input, ...(hint ? [el("span", { className: "small", textContent: hint })] : []));
+  const about = latest(m);
+  // A European radio knows what it measures, or at least whether that is energy or a volume.
+  const kinds = !mbus ? ["electric", "gas", "water"] : about && about.kind ? [about.kind] : about && about.measures ? MEASURED[about.measures] : ["electric", "gas", "water", "heat"];
+  const name = el("input", { value: m.name, maxLength: 31, required: true });
+  const kind = el("select", {}, ...[...new Set([m.kind, ...kinds])].map(k => el("option", { value: k, textContent: KINDS[k] })));
+  const unit = el("select");
+  const scale = el("input", { type: "number", step: "any", min: 0.000001, max: 1000000, required: true, value: m.scale });
+  const shows = el("input", { inputMode: "decimal", autocomplete: "off", placeholder: "optional" });
+  const bcd = el("input", { type: "checkbox", checked: !!m.bcd });
+  const secret = el("input", { value: m.key || "", pattern: "\\s*([0-9A-Fa-f]\\s*){32}", maxLength: 64, title: "32 digits, 0 to 9 and A to F", placeholder: m.key_set ? "unchanged" : "32 digits, 0 to 9 and A to F", autocomplete: "off", autocapitalize: "characters", spellcheck: false });
+  const units = () => unit.replaceChildren(...unitsOf(m.protocol, kind.value).map(u => el("option", { value: u, textContent: u })));
+  kind.value = m.kind; units(); unit.value = m.unit;
+
+  const sign = el("span"), heading = el("b"), value = el("span", { className: "value num" }), info = el("p", { className: "small" }), state = el("p", { className: "small", style: "margin:12px 0 0" });
+  const wide = field("Key", secret, "Only for a meter that encrypts its readings. You get it from the company that reads the meter.");
+  wide.style.gridColumn = "1/-1";
+  const box = el("details", { className: "mine", open: !!open });
+  box.dataset.key = key;
+  const now = () => ({ ...m, kind: kind.value, unit: unit.value, scale: Number(scale.value), bcd: bcd.checked });
+  box.refresh = () => {
+    const h = latest(m), v = readingOf(now(), h), is = h && h.state;
+    // The app works out the scale of European meters, so another unit has to be saved first.
+    const known = v !== undefined && (!mbus || (m.scale && unit.value === m.unit && kind.value === m.kind));
+    sign.replaceChildren(kindIcon(kind.value));
+    heading.textContent = name.value || "Unnamed";
+    value.textContent = known ? show(v, scale.value) + " " + unit.value : !h ? received(m) ? "Not heard yet" : "Not received" : mbus && is !== "read" ? { needs_key: "Needs a key", wrong_key: "Wrong key", waiting: "Waiting" }[is] || "Not read" : "";
+    const more = h ? `, heard ${ago(h.age_s)}, signal ${h.snr_db.toFixed(1)} dB above noise` : "";
+    info.textContent = mbus ? `Wireless M-Bus${h ? `, ${h.maker}, ${h.medium}` : ""}, ID ${m.id}${more}`
+      : `${packetType(m.protocol)} radio, ID ${m.id}` + (PARTS[m.protocol] ? `, ${PARTS[m.protocol]}` : "") + (h ? `, sends ${register(now(), h)}` : "") + more;
+    if (!mbus) return;
+    const typed = secret.value.trim() !== "" && secret.value !== (m.key || "");
+    wide.hidden = is === "read" && !m.key_set && !secret.value;
+    if (typed) { state.textContent = "Save to try this key with the latest message."; state.className = "small dim"; }
+    else if (is === "read") { state.textContent = m.key_set ? "✓ The app can read this meter with its key." : "✓ The app can read this meter without a key."; state.className = "small ok"; }
+    else { state.textContent = h ? STATES[is] + "." : ""; state.className = "small " + (is === "nothing" || is === "waiting" ? "dim" : "warn"); }
+  };
+  box.value = () => mbus ? { protocol: m.protocol, id: m.id, name: name.value.trim(), kind: kind.value, unit: unit.value, ...(secret.value.trim() && { key: secret.value.replace(/\s/g, "") }) }
+    : { protocol: m.protocol, id: m.id, name: name.value.trim(), kind: kind.value, unit: unit.value, scale: Number(scale.value), bcd: bcd.checked };
+  kind.onchange = () => { units(); if (!mbus) scale.value = scaleOf(m.protocol, kind.value); box.refresh(); };
+  shows.oninput = () => {
+    const h = latest(m), r = h && register(now(), h), v = parseReading(shows.value);
+    if (r > 0 && v > 0) scale.value = powerOfTen(Math.round(Math.log10(v / r)));
+    box.refresh();
+  };
+  name.oninput = scale.oninput = unit.onchange = bcd.onchange = secret.oninput = box.refresh;
+
+  // Moves the neighbor, so that the button keeps the focus.
+  const up = el("button", { type: "button", textContent: "Move up", onclick: () => { box.after(box.previousSibling); changed(); keepUp(up, down); } });
+  const down = el("button", { type: "button", textContent: "Move down", onclick: () => { box.before(box.nextSibling); changed(); keepUp(down, up); } });
+  const keepUp = (used, other) => { (used.disabled ? other : used).focus(); box.scrollIntoView({ block: "nearest" }); };
+  box.place = () => {
+    up.hidden = down.hidden = !box.previousSibling && !box.nextSibling;
+    up.disabled = !box.previousSibling;
+    down.disabled = !box.nextSibling;
+  };
+
+  const advanced = el("div", { className: "grid" }, field("Scale", scale, "Reading = number sent × scale"));
+  if (m.protocol === "R900") advanced.append(el("label", { className: "check" }, bcd, "The number sent is decimal-coded (BCD)"));
+  box.append(
+    el("summary", {}, sign, el("div", { className: "grow" }, heading, el("div", { className: "small dim num", textContent: (mbus ? "Number " : "ID ") + numberOf(m) })), value, el("span", { className: "edit", textContent: "Edit" })),
+    el("div", { className: "grid" }, field("Name", name), field("Kind", kind), field("Unit", unit),
+      ...(mbus ? [wide] : [field("The meter shows now", shows, "Sets the decimal point for you")])),
+    ...(mbus ? [state] : []),
+    el("details", { className: "more" }, el("summary", {}, mbus ? "Details " : "Advanced ", icon("down")), info, ...(mbus ? [] : [advanced])),
+    el("div", { className: "tools" }, el("button", { type: "button", textContent: "Remove", onclick: () => { box.remove(); changed(); drawHeard(); } }), up, down));
+  $("my-meters").append(box);
+  box.refresh();
+  return box;
+}
+
+/* ------------------------------------------------------------ add a meter */
+
+const powerOfTen = k => Number((10 ** k).toPrecision(1));
+// "44,526.7" and "094673" are how displays look.
+const parseReading = s => parseFloat(s.replace(/[^\d.]/g, "")) || 0;
+let showAll = false;
+
+/* Registers differ from the display by a power of ten, and the reading may have
+ * moved on a little, or be rounded, by the time the message is sent. */
+function matchReading(h, x) {
+  let best = null;
+  for (const bcd of [false, true]) {
+    const r = bcd ? h.bcd : h.raw;
+    if (!(r > 0) || (bcd && h.bcd === h.raw)) continue;
+    const scale = powerOfTen(Math.round(Math.log10(x / r))), diff = Math.abs(r * scale - x) / x;
+    if (diff < 0.005 && scale >= 1e-6 && scale <= 1e6 && (!best || diff < best.diff)) best = { diff, scale, bcd };
+  }
+  return best;
+}
+
+function drawHeard() {
+  const text = $("find").value, digits = text.replace(/\D/g, ""), x = parseReading(text);
+  const mine = new Set([...$("my-meters").children].map(d => d.dataset.key));
+  const parted = new Set(heard().filter(h => PARTS[h.protocol]).map(h => h.id));
+  // What an ordinary meter would mean by the same packet: only of use if it fits.
+  const doubtful = h => h.protocol === "IDM" && parted.has(h.id);
+  const all = heard().filter(h => !doubtful(h) || mine.has("IDM " + h.id) || (digits.length >= 4 && matchReading(h, x)));
+  let rows = all.map(h => ({ h, match: digits.length >= 4 && h.protocol !== MBUS ? matchReading(h, x) : null, id: digits.length >= 3 && String(numberOf(h)).includes(digits) }));
+  if (digits.length >= 3) {
+    rows = rows.filter(r => r.match || r.id);
+    const rank = r => String(numberOf(r.h)) === digits ? -1 : r.match ? r.match.diff : 1;
+    rows.sort((a, b) => rank(a) - rank(b) || b.h.count - a.h.count);
+    say("found", rows.length ? (rows.length === 1 ? "1 match." : rows.length + " matches, best first.")
+      : "No match yet. Meters send every few seconds to every few minutes, so this list keeps growing." +
+        (digits.length < 4 && !europe() ? " Type at least 4 digits to search by reading." : ""), "dim small");
+  } else {
+    rows = rows.filter(({ h }) => !mine.has(h.protocol + " " + h.id)).sort((a, b) => b.h.count - a.h.count);
+    const other = all.length > rows.length ? "other meter" : "meter";
+    say("found", rows.length ? `${plural(rows.length, other)} heard so far, neighbors' included:` : `No ${other}s heard yet. Meters send every few seconds to every few minutes.`, "dim small");
+  }
+  $("missing").hidden = rows.length > 0 || digits.length < 3;
+  const hidden = showAll ? 0 : Math.max(0, rows.length - 10);
+  $("more-line").hidden = !hidden;
+  $("more").textContent = `Show ${hidden} more`;
+
+  $("heard").replaceChildren(...rows.slice(0, rows.length - hidden).map(({ h, match }) => {
+    const mbus = h.protocol === MBUS, kind = h.kind || (h.measures ? MEASURED[h.measures][0] : "water"), part = PARTS[h.protocol], scale = match ? match.scale : scaleOf(h.protocol, kind), bcd = !!(match && match.bcd);
+    const reading = mbus ? title(h.medium) : show(register({ bcd }, h) * scale, scale), unit = unitsOf(h.protocol, kind)[0];
+    const add = mine.has(h.protocol + " " + h.id) ? el("span", { className: "dim", textContent: "Added" }) : el("button", { type: "button", textContent: "Add", onclick: () => {
+      if ($("my-meters").children.length >= MAX_METERS) return say("found", `The app can follow ${MAX_METERS} meters at most.`, "small bad");
+      const box = addMeter({ protocol: h.protocol, id: h.id, kind, name: part ? title(part) : KINDS[kind] + (kind === "allocator" ? "" : " meter"), unit, scale: mbus ? 0 : scale, bcd }, true);
+      changed(); drawHeard();
+      box.scrollIntoView({ block: "center" });
+      const first = box.querySelector("input");
+      first.focus(); first.select();
+    } });
+    if (add.tagName === "BUTTON") add.setAttribute("aria-label", "Add meter " + numberOf(h) + (part ? ", " + part : ""));
+    return el("li", { className: "row" }, kindIcon(h.kind),
+      el("div", { className: "grow" },
+        el("div", { className: "num" }, el("b", { textContent: reading }), " " + (mbus ? h.maker : h.kind ? unit : ""), ...(match ? [el("span", { className: "small ok", textContent: "  ✓ fits your reading" })] : [])),
+        el("div", { className: "small dim num" }, el("span", { className: "nowrap", textContent: `${mbus ? "Number" : "ID"} ${numberOf(h)},` }), " ", ...(part ? [el("span", { className: "nowrap", textContent: part + "," }), " "] : []), el("span", { className: "nowrap", textContent: `heard ${plural(h.count, "time")}, ${ago(h.age_s)}` })),
+        ...(mbus ? [el("div", { className: "small " + (h.state === "read" ? "ok" : "dim"), textContent: h.state === "read" ? "✓ Can be read" : STATES[h.state] })] : [])), add);
+  }));
+}
+$("find").oninput = () => { showAll = false; drawHeard(); };
+$("more").onclick = () => { showAll = true; drawHeard(); };
+
+/* ------------------------------------------------------------------- MQTT */
+
+const another = () => f.broker.value === "own";
+function showBroker() {
+  $("broker-auto").hidden = another();
+  $("broker-own").hidden = $("ca-line").hidden = !another();
+}
+// The same line breaks as in the app, which gets them from other systems, too.
+const certificate = () => { const v = another() ? f.mqtt_ca.value.trim().replace(/\r/g, "") : ""; return v && v + "\n"; };
+const broker = () => { const v = another() ? f.mqtt_uri.value.trim() : ""; return v && !v.includes("://") ? "mqtt://" + v : v; };
+
+$("test").onclick = async () => {
+  if (!broker()) return say("test-result", "Enter the broker address first.", "bad");
+  $("test").disabled = true;
+  say("test-result", "Testing…");
+  const body = { mqtt_uri: broker(), mqtt_user: f.mqtt_user.value.trim(), mqtt_ca: certificate() };
+  // Left out, the app uses the saved one.
+  if (f.mqtt_pass.value || !body.mqtt_user || !cfg.mqtt_pass_set) body.mqtt_pass = f.mqtt_pass.value;
+  try {
+    await api("api/mqtt/test", body);
+    say("test-result", dirty() ? "✓ It works. Save to use it." : "✓ It works.", "ok");
+  } catch (e) { say("test-result", reason(e), "bad"); }
+  $("test").disabled = false;
+};
+for (const k of ["mqtt_uri", "mqtt_user", "mqtt_pass", "mqtt_ca"]) f[k].addEventListener("input", () => say("test-result", ""));
+
+/* ----------------------------------------------------------------- saving */
+
+function collect() {
+  const body = { freq_hz: Math.round(f.freq.value * 1e6), iq_rate: Number(f.iq_rate.value), gain: Number(f.gain.value),
+    bias_tee: f.bias_tee.checked, region: f.region.value, orion: f.orion.checked, mqtt_raw: f.mqtt_raw.checked, meters: [...$("my-meters").children].map(b => b.value()),
+    mqtt_uri: broker(), mqtt_user: another() ? f.mqtt_user.value.trim() : "" };
+  for (const k of ["ha_prefix", "base_topic"]) body[k] = f[k].value.trim();
+  if (certificate() !== cfg.mqtt_ca) body.mqtt_ca = certificate();
+  // An empty password box means "unchanged", unless what it belongs to was changed.
+  if (!body.mqtt_user ? cfg.mqtt_pass_set : f.mqtt_pass.value) body.mqtt_pass = body.mqtt_user ? f.mqtt_pass.value : "";
+  return body;
+}
+const dirty = () => cfg !== null && JSON.stringify(collect()) !== original;
+const needsRestart = b => ["mqtt_uri", "mqtt_user", "ha_prefix", "base_topic", "iq_rate", "region", "orion"].some(k => b[k] !== cfg[k]) || "mqtt_pass" in b || "mqtt_ca" in b;
+
+function changed() {
+  showBroker();
+  showRegion();
+  $("meters-empty").hidden = $("my-meters").children.length > 0;
+  for (const box of $("my-meters").children) box.place();
+  showGain();
+  const d = dirty();
+  $("save").hidden = $("discard").hidden = false;
+  $("savebar").hidden = !d;
+  // The page reloads after these.
+  $("restart").disabled = d;
+  if (d) say("save-text", "Unsaved changes." + (needsRestart(collect()) ? " Saving restarts the app, which takes a few seconds." : tuning() ? " Saving stops the automatic tuning." : ""), "grow dim");
+}
+form.addEventListener("input", changed);
+form.addEventListener("change", changed);
+form.onsubmit = ev => ev.preventDefault();
+onbeforeunload = ev => { if (dirty() && $("busy").hidden) ev.preventDefault(); };
+
+/* Browsers cannot point at a field in a closed section, so open it first. */
+function complain(input, text) {
+  const tab = input.closest("section").id.slice(4);
+  location.hash = tab; openTab(tab);
+  for (let d = input.closest("details"); d; d = d.parentElement.closest("details")) d.open = true;
+  say("save-text", text, "grow bad");
+  input.focus();
+}
+
+$("save").onclick = async () => {
+  const bad = [...form.querySelectorAll("input,select,textarea")].find(i => !i.checkValidity());
+  if (bad) {
+    const label = bad.closest("label");
+    return complain(bad, `${label ? label.firstChild.textContent.trim() : "This field"}: ${bad.validationMessage}`);
+  }
+  const body = collect();
+  if (another() && !body.mqtt_uri) return complain(f.mqtt_uri, "Enter the address of the broker.");
+  if ((cfg.mqtt_pass_set || (restored && restored.mqtt_pass_set)) && mqttMoved(body) && body.mqtt_user && !f.mqtt_pass.value) return complain(f.mqtt_pass, "Enter the MQTT password again.");
+  $("save").disabled = $("discard").disabled = true;
+  say("save-text", "Saving…", "grow dim");
+  try {
+    const { restart } = await (await api("api/config", body)).json();
+    if (!restart) { await load(); refresh(); saved(); }
+    else {
+      busy("Restarting", "This takes a few seconds.");
+      await restarted();
+    }
+  } catch (e) { say("save-text", "Not saved. " + reason(e), "grow bad"); }
+  $("save").disabled = $("discard").disabled = false;
+};
+$("discard").onclick = () => fill();
+
+async function saved() {
+  const buttons = [$("save"), $("discard")];
+  buttons.forEach(b => b.hidden = true);
+  $("savebar").hidden = false;
+  say("save-text", "✓ Saved", "grow ok");
+  await wait(2000);
+  buttons.forEach(b => b.hidden = false);
+  changed();
+}
+
+/* ---------------------------------------------------------------- restart */
+
+function busy(heading, text, bar = true) {
+  $("leaks").close();
+  $("busy").hidden = false;
+  $("busy-title").textContent = heading;
+  $("busy-text").textContent = text;
+  $("busy-bar").hidden = !bar;
+  $("busy-bar").removeAttribute("value");
+}
+
+/* Waits for the app to come back, then reloads the page. */
+async function restarted() {
+  const since = Date.now();
+  await wait(3000);
+  while (Date.now() - since < 60000) {
+    try {
+      const now = await (await fetch("api/status", { signal: AbortSignal.timeout(4000) })).json();
+      // Before restarting, it still answers with its old running time.
+      if (now.uptime_s <= (Date.now() - since) / 1000 + 1) return location.reload();
+    } catch (e) { /* not back yet */ }
+    await wait(1000);
+  }
+  busy("Still waiting", "The app has not come back yet. See its log in Home Assistant.", false);
+  $("busy-reload").hidden = false;
+}
+$("busy-reload").onclick = () => location.reload();
+
+$("restart").onclick = async () => {
+  say("restart-result", "");
+  busy("Restarting", "This takes a few seconds.");
+  try {
+    await api("api/restart", {});
+    await restarted();
+  } catch (e) {
+    $("busy").hidden = true;
+    say("restart-result", "Not restarted. " + reason(e), "bad");
+  }
+};
+
+/* ----------------------------------------------------------------- backup */
+
+const FILE_TYPE = "sdr-meter-reader settings", BOARD_TYPE = "esp32-sdr-meter settings";
+let restored = null; // the file in the form, until it is saved or discarded
+const mqttMoved = b => !cfg.mqtt_pass_set || b.mqtt_uri !== cfg.mqtt_uri || b.mqtt_user !== cfg.mqtt_user;
+const PASSWORD_HELP = "Not in this file. To restore them too, type them between the quotes of mqtt_pass, and of key for each meter. A quote or backslash in a password needs a backslash before it.";
+
+$("backup").onclick = () => {
+  const { mqtt_uri, mqtt_user, mqtt_pass_set, ...others } = cfg;
+  others.meters = others.meters.map(({ key_set, ...m }) => key_set ? { ...m, key: "", key_set } : m);
+  // For editing by hand: the password has its place next to what it belongs to.
+  const text = JSON.stringify({ type: FILE_TYPE, version: status ? status.version : "", passwords: PASSWORD_HELP, mqtt_uri, mqtt_user, mqtt_pass: "", ...others, mqtt_pass_set }, null, 2);
+  const link = el("a", { href: URL.createObjectURL(new Blob([text], { type: "application/json" })), download: "meter-reader-settings.json" });
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+  say("restore-result", dirty() ? "Saved without the changes that you have not saved yet." : "✓ Saved to your downloads.", dirty() ? "warn" : "ok");
+};
+$("restore").onclick = () => $("restore-file").click();
+$("restore-file").onchange = async () => {
+  const file = $("restore-file").files[0], refuse = text => say("restore-result", text, "bad");
+  $("restore-file").value = "";
+  if (!file) return;
+  let settings;
+  try { settings = JSON.parse(await file.text()); } catch (e) {
+    return refuse("This file cannot be read. If you edited it, check that all quotes are straight and none is missing, and the commas. A quote or backslash in a password needs a backslash before it.");
+  }
+  const board = settings && settings.type === BOARD_TYPE;
+  if (!settings || (settings.type !== FILE_TYPE && !board)) return refuse("This is not a file with settings of this page.");
+  if ("mqtt_pass" in settings && typeof settings.mqtt_pass !== "string") return refuse("Put the MQTT password in the file between quotes.");
+  if (Array.isArray(settings.meters) && settings.meters.some(m => m && m.key && typeof m.key !== "string")) return refuse("Put the keys of the meters in the file between quotes.");
+  // The board had to be told how to get to Home Assistant, and may still be running under its topic.
+  if (board) for (const k of ["mqtt_uri", "mqtt_user", "mqtt_pass", "mqtt_pass_set", "mqtt_ca", "base_topic"]) delete settings[k];
+  const known = Object.fromEntries(Object.entries(settings).filter(([k, v]) => k in cfg && typeof v === typeof cfg[k]));
+  try { put({ ...cfg, ...known }); } catch (e) {
+    fill();
+    return refuse("This is not a file with settings of this page.");
+  }
+  restored = settings;
+  f.mqtt_pass.value = settings.mqtt_pass || "";
+  changed();
+  if (!dirty()) return say("restore-result", "✓ These are the settings that the app already has.", "ok");
+  const body = collect(), missing = [];
+  if (settings.mqtt_pass_set && mqttMoved(body) && !f.mqtt_pass.value) missing.push("the MQTT password");
+  if ((settings.meters || []).some(m => m.key_set && !m.key && !cfg.meters.some(c => c.id === m.id && c.key_set))) missing.push("the keys of your meters");
+  say("restore-result", `✓ Loaded${board ? " the meters and the radio settings of the board" : ""}. ` + (missing.length ? `Enter ${missing.join(" and ")} again, then press Save.` : "Press Save to use them."), "ok");
+};
+
+/* ---------------------------------------------------------------- loading */
+
+function put(values) {
+  for (const k of ["mqtt_uri", "mqtt_user", "mqtt_ca", "ha_prefix", "base_topic", "region", "iq_rate", "gain"]) f[k].value = values[k];
+  f.mqtt_pass.value = "";
+  f.broker.value = values.mqtt_uri ? "own" : "auto";
+  f.freq.value = values.freq_hz / 1e6;
+  f.bias_tee.checked = values.bias_tee;
+  f.orion.checked = values.orion;
+  f.mqtt_raw.checked = values.mqtt_raw;
+  f.mqtt_pass.placeholder = cfg.mqtt_pass_set ? "unchanged" : "";
+  $("my-meters").replaceChildren();
+  values.meters.forEach(m => addMeter(m));
+  say("test-result", "");
+  say("restore-result", "");
+  restored = null;
+  changed();
+  drawHeard();
+}
+
+/* Put the saved settings into the form. */
+function fill() {
+  put(cfg);
+  original = JSON.stringify(collect());
+  changed();
+}
+
+async function load() {
+  cfg = await (await api("api/config")).json();
+  fill();
+}
+
+let refreshing = false, tuned = false;
+async function refresh() {
+  if (refreshing || !$("busy").hidden) return;
+  refreshing = true;
+  try {
+    if (!cfg) await load();
+    status = await (await api("api/status")).json();
+    reachable = true;
+    if (tuned && !tuning() && !dirty()) await load(); // it may have changed the settings
+    tuned = tuning();
+    await loadHistory();
+    drawCards();
+    if (!$("heard").contains(document.activeElement)) drawHeard(); // keeps the focus
+    for (const box of $("my-meters").children) box.refresh();
+  } catch (e) { reachable = false; }
+  refreshing = false;
+  drawStatus();
+  if (cap.from === undefined) watchCapture();
+  if (!rate) watchPackets();
+}
+
+openTab(currentTab());
+refresh().then(showGoal);
+setInterval(() => { if (!document.hidden) refresh(); }, 5000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
+</script>
+</body>
+</html>

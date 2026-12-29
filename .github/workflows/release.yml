@@ -1,0 +1,88 @@
+# Tests main and publishes it as the next version. Start it under Actions, Release, Run workflow.
+name: Release
+run-name: Next ${{ inputs.change }} version
+on:
+  workflow_dispatch:
+    inputs:
+      change:
+        description: "minor: 0.01 → 0.02 (after 0.99 comes 1.00), major: 0.42 → 1.00"
+        type: choice
+        options: [minor, major]
+        default: minor
+        required: true
+
+permissions:
+  contents: read
+
+concurrency: release
+
+defaults:
+  run:
+    shell: bash # stops at a failure within a pipe, too
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Find the version
+        id: version
+        env:
+          CHANGE: ${{ inputs.change }}
+        run: |
+          if [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "::error::Releases are made from main, not from $GITHUB_REF_NAME."
+            exit 1
+          fi
+          version=$(tools/release.py "$CHANGE" --dry-run)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Version **$version**" >> "$GITHUB_STEP_SUMMARY"
+
+  test:
+    needs: version
+    uses: ./.github/workflows/ci.yml
+
+  # Only now, so that a failed test leaves nothing behind. From here on, Home Assistant offers the update.
+  tag:
+    needs: [version, test]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the changelog lists the commits since the last version
+      - name: Set the version and the tag
+        env:
+          CHANGE: ${{ inputs.change }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          tools/release.py "$CHANGE"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit --quiet -m "Version $VERSION" sdr_meter_reader/config.yaml sdr_meter_reader/CHANGELOG.md
+          git tag "$VERSION"
+          if ! git push --quiet --atomic origin HEAD:refs/heads/main "refs/tags/$VERSION"; then
+            echo "::error::Could not push. If main has changed since this run started, start a new one."
+            exit 1
+          fi
+
+  # A job of its own, so that "Re-run failed jobs" can repeat it when the tag is already there.
+  publish:
+    needs: [version, tag]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ needs.version.outputs.version }}
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          tools/release.py --notes | tee notes.md
+          gh release create "$VERSION" --verify-tag --title "$VERSION" --notes-file notes.md | tee -a "$GITHUB_STEP_SUMMARY"

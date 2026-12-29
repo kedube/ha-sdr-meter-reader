@@ -1,0 +1,9 @@
+#!/usr/bin/with-contenv bashio
+# shellcheck shell=bash
+# 172.30.32.2 is where Home Assistant's requests for the page come from.
+exec sdr-meter-reader \
+    --data /data \
+    --page /usr/share/sdr-meter-reader/index.html \
+    --port 8099 \
+    --allow 172.30.32.2 \
+    --broker-command /usr/bin/find-mqtt-broker

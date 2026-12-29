@@ -1,0 +1,21 @@
+name: SDR Meter Reader
+version: "0.00"
+slug: sdr_meter_reader
+description: Reads electric, gas, water and heat meters by radio, with an Airspy Mini on a USB port.
+url: https://github.com/kedube/ha-sdr-meter-reader
+arch:
+  - aarch64
+  - amd64
+init: false
+
+# The Airspy, also when it is plugged in later.
+usb: true
+
+# Home Assistant tells the app where its MQTT broker is. Another one can be set on the page.
+services:
+  - mqtt:want
+
+# The page is in the sidebar. Home Assistant checks who may open it.
+ingress: true
+panel_icon: mdi:meter-electric-outline
+panel_title: Meters

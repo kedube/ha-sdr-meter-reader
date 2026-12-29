@@ -1,0 +1,4 @@
+#!/bin/sh
+# Prints the MQTT broker that Home Assistant has, or nothing.
+# https://developers.home-assistant.io/docs/apps/communication
+exec curl -sf -m 10 -H "Authorization: Bearer ${SUPERVISOR_TOKEN}" http://supervisor/services/mqtt

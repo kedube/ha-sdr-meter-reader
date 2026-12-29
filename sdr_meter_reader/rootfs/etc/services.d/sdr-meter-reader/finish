@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# The program ends with 0 to be started again, for example after its settings were changed.
+# With 1, it could not even start, and trying again would not help: stop the app, so that
+# Home Assistant shows it. After a crash, it is started again.
+if [[ "${1}" -eq 1 ]]; then
+    echo 1 > /run/s6-linux-init-container-results/exitcode
+    exec /run/s6/basedir/bin/halt
+fi
