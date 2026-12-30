@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.03
 
 - Works with the RTL-SDR Blog V4L, too. Version 0.02 finds it, but hears no meters with it.
 - The documentation shows how to put drawings of your meters on a dashboard, with the cards of
