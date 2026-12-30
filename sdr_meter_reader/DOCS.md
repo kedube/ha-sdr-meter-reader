@@ -26,6 +26,30 @@ An electric meter may appear twice, as SCM and IDM, with different scales. Add o
 **Save**. Then type at least three digits of the number that is printed on the meter. If it says
 *Encrypted, needs a key*, ask the company that reads the meter for its key.
 
+## Show your meters on a dashboard
+
+The readings work with any card. For a drawing of the meter itself, with your reading on its
+display, use the utility meter cards from
+**[Animated Appliances](https://github.com/kedube/ha-animated-appliances)**:
+
+| Card | Draws |
+| --- | --- |
+| `custom:revelo-meter-card` | Landis+Gyr Revelo electric meter |
+| `custom:ac250-gas-meter-card` | Sensus R-275 or American Meter AC-250 gas meter |
+| `custom:neptune-water-meter-card` | Neptune E-Coder water meter, with its leak and reverse-flow checks |
+
+1. [Install the cards](https://github.com/kedube/ha-animated-appliances#install),
+   version 1.30 or newer.
+2. Add one to a dashboard. It finds your meter by itself:
+
+   ```yaml
+   type: custom:neptune-water-meter-card
+   ```
+
+If you have two meters of the same kind, choose one in the card's `device` setting.
+The use right now is an estimate from the last few readings. More under
+[Meters read by radio](https://github.com/kedube/ha-animated-appliances#meters-read-by-radio).
+
 ## Where to plug it in
 
 - **Use a USB extension cable** of a meter or so. A Raspberry Pi and USB 3 devices disturb radio
@@ -49,8 +73,11 @@ that, choose the **Radio** under **Radio**, **Gain and frequency**.
   their frequency with every message, so an RTL-SDR hears fewer of them. As they send often, that
   is still enough for a fresh reading if the signal is good. **Automatic tuning** finds the
   best part of the band.
-- **Bias tee**: *Power an external amplifier* also works with the RTL-SDR Blog V3. Leave it off
-  unless you have an amplifier that needs it, as it puts 4.5 V on the antenna socket.
+- **Bias tee**: *Power an external amplifier* also works with the RTL-SDR Blog V3 and V4L. Leave it
+  off unless you have an amplifier that needs it, as it puts 4.5 V on the antenna socket.
+- **RTL-SDR Blog V4L**: the app knows it by the maker and product names that are stored in it. If
+  you changed them with `rtl_eeprom`, set them back to `RTLSDRBlog` and `Blog V4L`, or it hears
+  nothing. The serial number does not matter.
 
 ## Coming from the ESP32
 

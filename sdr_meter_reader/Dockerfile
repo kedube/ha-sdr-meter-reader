@@ -1,8 +1,9 @@
 # Home Assistant builds this on the computer it runs on.
 #   docker build --target test sdr_meter_reader    also runs the tests
-FROM ghcr.io/home-assistant/base:3.23 AS build
+FROM ghcr.io/home-assistant/base:3.25 AS build
+# The RTL-SDR Blog V4L hears nothing with an older librtlsdr.
 RUN apk add --no-cache build-base cmake samurai pkgconf \
-    libusb-dev librtlsdr-dev mosquitto-dev cjson-dev mbedtls-dev libmicrohttpd-dev
+    libusb-dev 'librtlsdr-dev>=2.0.3' mosquitto-dev cjson-dev mbedtls3-dev libmicrohttpd-dev
 ARG BUILD_VERSION=dev
 COPY src /src
 RUN cmake -G Ninja -S /src -B /build -DAPP_VERSION="${BUILD_VERSION}" \
@@ -15,8 +16,8 @@ COPY test /test
 RUN cmake /build && cmake --build /build --target tests && ctest --test-dir /build --output-on-failure
 RUN python3 /test/test_app.py --build /build --page /src/page/index.html
 
-FROM ghcr.io/home-assistant/base:3.23
-RUN apk add --no-cache ca-certificates cjson libmicrohttpd librtlsdr libusb mbedtls mosquitto-libs
+FROM ghcr.io/home-assistant/base:3.25
+RUN apk add --no-cache ca-certificates cjson libmicrohttpd librtlsdr libusb mbedtls3 mosquitto-libs
 COPY --from=build /build/sdr-meter-reader /usr/bin/
 COPY src/page/index.html /usr/share/sdr-meter-reader/
 COPY rootfs /

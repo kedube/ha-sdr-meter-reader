@@ -10,6 +10,11 @@ It is the [ESP32 SDR Meter Reader](https://github.com/kedube/esp32-sdr-meter) wi
 ESP32: the same decoders, the same page and the same sensors, on the computer that you
 already have.
 
+**[Install it](#install)** ·
+[Cards for Home Assistant](#show-your-meters-in-home-assistant) ·
+[Documentation](sdr_meter_reader/DOCS.md) ·
+[Releases](https://github.com/kedube/ha-sdr-meter-reader/releases)
+
 - **Nothing to wire up.** Plug in the radio. It only listens, and needs no cloud service
   or account with your utility.
 - **Finds your meter by its reading.** Type the number your meter shows, and the page picks
@@ -23,7 +28,19 @@ already have.
 > read real meters. The app around them has only been tested with a simulated Airspy and
 > RTL-SDR so far, not with real ones on a Raspberry Pi. If you try it, please
 > [tell how it went](https://github.com/kedube/ha-sdr-meter-reader/issues), also if it works.
-> The meters and readings in the picture above are made up.
+
+## Screenshots
+
+The app's page in Home Assistant, on a computer or a phone, in light or dark. The meters and
+readings in all pictures here are made up.
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/readings-dark.webp"><img src="docs/images/readings-light.webp" width="860" alt="Readings page: four meters with the reading, a drawing, the use of the last 24 hours with its peak and a chart per hour, and a notice about a leak"></picture>
+
+| Find your meter | Packets, antenna and tuning |
+| --- | --- |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/meters-dark.webp"><img src="docs/images/meters-light.webp" width="420" alt="Meters page: typing 84213 finds the water meter that shows 84,213.5 gallons"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/radio-dark.webp"><img src="docs/images/radio-light.webp" width="420" alt="Radio page: a live chart of the packets that come in and how many are of each type, how often each meter is heard at this spot of the antenna, and the result of the automatic tuning"></picture> |
+| **Settings** | **System health** |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/settings-dark.webp"><img src="docs/images/settings-light.webp" width="420" alt="Settings page: the connection to Home Assistant on the left, appearance and backup on the right"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/system-dark.webp"><img src="docs/images/system-light.webp" width="420" alt="System page: the processor load and a restart button on the left, the state of the radio and of the connection to Home Assistant on the right"></picture> |
 
 ## What you need
 
@@ -31,8 +48,8 @@ already have.
 - One of these radios:
   - An Airspy Mini (an Airspy R2 should work, too). It hears 6 MHz at a time, and so more of the
     messages of meters that change their frequency all the time, as most in North America do.
-  - An RTL-SDR Blog V3 (others with an R820T, R820T2 or R860 tuner, and the V4, should work,
-    too). It costs much less and hears 2.4 MHz at a time.
+  - An RTL-SDR Blog V3 or V4L (the V4, and others with an R820T, R820T2 or R860 tuner, should
+    work, too). It costs much less and hears 2.4 MHz at a time.
 - An antenna for about 915 MHz, or 868 MHz in Europe
 - The app **Mosquitto broker**, or another MQTT broker
 
@@ -48,6 +65,32 @@ already have.
 
 The [documentation](sdr_meter_reader/DOCS.md) has the rest: finding your meters, moving over
 from the ESP32, reception and problems.
+
+## Show your meters in Home Assistant
+
+The readings work with any card. For a drawing of the meter itself, with your reading on its
+display, use the utility meter cards from
+**[Animated Appliances](https://github.com/kedube/ha-animated-appliances)**:
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/cards-dark.webp"><img src="docs/images/cards-light.webp" alt="Electric, gas and water meter cards with today, yesterday, the reading, the meter ID and a chart of the last 14 days"></picture>
+
+| Card | Draws |
+| --- | --- |
+| `custom:revelo-meter-card` | Landis+Gyr Revelo electric meter |
+| `custom:ac250-gas-meter-card` | Sensus R-275 or American Meter AC-250 gas meter |
+| `custom:neptune-water-meter-card` | Neptune E-Coder water meter, with its leak and reverse-flow checks |
+
+1. [Install the cards](https://github.com/kedube/ha-animated-appliances#install),
+   version 1.30 or newer.
+2. Add one to a dashboard. It finds your meter by itself:
+
+   ```yaml
+   type: custom:neptune-water-meter-card
+   ```
+
+If you have two meters of the same kind, choose one in the card's `device` setting.
+The use right now is an estimate from the last few readings. More under
+[Meters read by radio](https://github.com/kedube/ha-animated-appliances#meters-read-by-radio).
 
 ## Which meters work?
 

@@ -77,7 +77,7 @@ int rtlsdr_get_usb_strings(rtlsdr_dev_t *dev, char *maker, char *product, char *
     (void)dev;
     (void)serial;
     strcpy(maker, "RTLSDRBlog");
-    strcpy(product, "Blog V3");
+    strcpy(product, state_is("V4L") ? "Blog V4L" : "Blog V3");
     return 0;
 }
 

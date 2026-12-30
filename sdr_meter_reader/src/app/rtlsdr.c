@@ -1,7 +1,8 @@
 /*
  * SPDX-License-Identifier: Apache-2.0
  *
- * RTL-SDR on a USB port of the computer, by way of librtlsdr. Made for the RTL-SDR Blog V3.
+ * RTL-SDR on a USB port of the computer, by way of librtlsdr. Made for the RTL-SDR Blog V3
+ * and V4L.
  *
  * One thread belongs to librtlsdr and only copies what arrives. This one converts and
  * decodes it, and can be late by as much as all blocks together hold.
@@ -114,12 +115,15 @@ static const char *tuner_name(enum rtlsdr_tuner type)
 static bool configure(void)
 {
     char maker[256] = "", product[256] = "", details[64];
-    const char *const tuner = tuner_name(rtlsdr_get_tuner_type(s_dev));
+    const char *tuner = tuner_name(rtlsdr_get_tuner_type(s_dev));
     if (!tuner) { /* it does not answer, or is of a kind that nobody has any more */
         ESP_LOGE(TAG, "the tuner does not answer");
         return false;
     }
     rtlsdr_get_usb_strings(s_dev, maker, product, NULL);
+    if (!strcmp(maker, "RTLSDRBlog") && !strcmp(product, "Blog V4L")) {
+        tuner = "R828S"; /* looks like an R820T; librtlsdr goes by the names, too */
+    }
     snprintf(details, sizeof(details), "%.24s %.24s, %s", maker, product, tuner);
     ESP_LOGI(TAG, "%s", details);
     receiver_set_device("RTL-SDR", details);

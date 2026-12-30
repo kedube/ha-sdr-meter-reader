@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Works with the RTL-SDR Blog V4L, too. Version 0.02 finds it, but hears no meters with it.
+- The documentation shows how to put drawings of your meters on a dashboard, with the cards of
+  [Animated Appliances](https://github.com/kedube/ha-animated-appliances).
+
 ## 0.02
 
 - Works with an RTL-SDR, too, such as the RTL-SDR Blog V3. The app finds it by itself. If there is

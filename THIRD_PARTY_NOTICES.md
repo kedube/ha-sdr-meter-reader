@@ -34,9 +34,9 @@ come from [libairspy](https://github.com/airspy/airspyone_host):
 
 The drawings of meters in `sdr_meter_reader/src/page/index.html` are simplified from
 [Animated Appliances](https://github.com/kedube/ha-animated-appliances) by the same
-author, and are licensed under Apache-2.0 here. The meters in `docs/images/hero.webp` are
-from there, too. The icons of the sidebar in that picture are
-[Material Design Icons](https://github.com/Templarian/MaterialDesign), licensed under Apache-2.0.
+author, and are licensed under Apache-2.0 here. The meters in `docs/images/hero.webp`
+and the cards in `docs/images/cards-*.webp` are from there, too. The icons of the sidebar in
+`hero.webp` are [Material Design Icons](https://github.com/Templarian/MaterialDesign), licensed under Apache-2.0.
 
 ## Meter protocols
 
