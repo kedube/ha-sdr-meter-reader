@@ -21,7 +21,7 @@ static const char USAGE[] =
     "  --port NUMBER          of the web page (8099)\n"
     "  --allow ADDRESS        IPv4 address that may open the web page, besides this computer\n"
     "  --broker-command PATH  prints Home Assistant's MQTT broker\n"
-    "  --replay FILE          a recording to use instead of an Airspy\n";
+    "  --replay FILE          a recording from an Airspy to use instead of a radio\n";
 
 int main(int argc, char **argv)
 {

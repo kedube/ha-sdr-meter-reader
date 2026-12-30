@@ -2,7 +2,7 @@
 #   docker build --target test sdr_meter_reader    also runs the tests
 FROM ghcr.io/home-assistant/base:3.23 AS build
 RUN apk add --no-cache build-base cmake samurai pkgconf \
-    libusb-dev mosquitto-dev cjson-dev mbedtls-dev libmicrohttpd-dev
+    libusb-dev librtlsdr-dev mosquitto-dev cjson-dev mbedtls-dev libmicrohttpd-dev
 ARG BUILD_VERSION=dev
 COPY src /src
 RUN cmake -G Ninja -S /src -B /build -DAPP_VERSION="${BUILD_VERSION}" \
@@ -16,7 +16,7 @@ RUN cmake /build && cmake --build /build --target tests && ctest --test-dir /bui
 RUN python3 /test/test_app.py --build /build --page /src/page/index.html
 
 FROM ghcr.io/home-assistant/base:3.23
-RUN apk add --no-cache ca-certificates cjson libmicrohttpd libusb mbedtls mosquitto-libs
+RUN apk add --no-cache ca-certificates cjson libmicrohttpd librtlsdr libusb mbedtls mosquitto-libs
 COPY --from=build /build/sdr-meter-reader /usr/bin/
 COPY src/page/index.html /usr/share/sdr-meter-reader/
 COPY rootfs /

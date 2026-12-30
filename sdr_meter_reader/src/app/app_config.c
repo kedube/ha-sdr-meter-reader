@@ -18,6 +18,7 @@ static const char *TAG = "config";
 
 const char *const METER_KIND_NAMES[METER_KIND_COUNT] = { "electric", "gas", "water", "heat", "allocator" };
 static const char *const REGION_NAMES[REGION_COUNT] = { "america", "europe" };
+static const char *const RECEIVER_NAMES[RECEIVER_COUNT] = { "auto", "airspy", "rtlsdr" };
 
 #define GAIN 18
 static const struct {
@@ -65,7 +66,7 @@ bool app_config_needs_restart(const app_config_t *a, const app_config_t *b)
     return strcmp(a->mqtt_uri, b->mqtt_uri) || strcmp(a->mqtt_user, b->mqtt_user) ||
            strcmp(a->mqtt_pass, b->mqtt_pass) || strcmp(a->ha_prefix, b->ha_prefix) ||
            strcmp(a->base_topic, b->base_topic) || a->iq_rate != b->iq_rate ||
-           a->region != b->region || a->orion != b->orion;
+           a->region != b->region || a->orion != b->orion || a->receiver != b->receiver;
 }
 
 static bool copy_string(const cJSON *json, const char *key, char *dst, size_t size)
@@ -192,6 +193,13 @@ static const char *parse_radio(const cJSON *json, app_config_t *c)
         c->iq_rate = USUAL[region].iq_rate;
         c->gain = GAIN;
     }
+    if ((item = cJSON_GetObjectItemCaseSensitive(json, "receiver"))) {
+        const int receiver = find_name(item, RECEIVER_NAMES, RECEIVER_COUNT);
+        if (receiver == RECEIVER_COUNT) {
+            return "Radio must be auto, airspy or rtlsdr";
+        }
+        c->receiver = (receiver_t)receiver;
+    }
     double freq = c->freq_hz, rate = c->iq_rate, gain = c->gain;
     if (!read_number(json, "freq_hz", 24e6, 1750e6, &freq)) {
         return "Frequency must be between 24 and 1750 MHz";
@@ -316,6 +324,7 @@ cJSON *app_config_to_json(const app_config_t *cfg, bool secrets)
     cJSON_AddBoolToObject(o, "mqtt_raw", cfg->mqtt_raw);
     cJSON_AddStringToObject(o, "region", REGION_NAMES[cfg->region]);
     cJSON_AddBoolToObject(o, "orion", cfg->orion);
+    cJSON_AddStringToObject(o, "receiver", RECEIVER_NAMES[cfg->receiver]);
     cJSON_AddNumberToObject(o, "freq_hz", cfg->freq_hz);
     cJSON_AddNumberToObject(o, "iq_rate", cfg->iq_rate);
     cJSON_AddNumberToObject(o, "gain", cfg->gain);

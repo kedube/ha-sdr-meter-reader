@@ -98,13 +98,14 @@ def is_open(port, host="127.0.0.1"):
 
 
 class App:
-    def __init__(self, data, signal, *options):
+    def __init__(self, data, *options, environment={}):
         self.data = data
-        self.command = [ARGS.build / "sdr-meter-reader", "--data", data, "--page", ARGS.page, "--port", str(PORT), "--replay", signal, *options]
+        self.command = [ARGS.build / "sdr-meter-reader", "--data", data, "--page", ARGS.page, "--port", str(PORT), *options]
+        self.environment = {**os.environ, **environment}
         self.start()
 
     def start(self):
-        self.process = subprocess.Popen(self.command)
+        self.process = subprocess.Popen(self.command, env=self.environment)
         wait_for("the page", 10, lambda: is_open(PORT))
 
     def stop(self):
@@ -145,6 +146,7 @@ class App:
 
 class Case(unittest.TestCase):
     signal = "america"
+    radio = "3000000"
     settings = {"iq_rate": 3000000}
 
     @classmethod
@@ -158,16 +160,22 @@ class Case(unittest.TestCase):
         cls.addClassCleanup(cls.broker.stop)
         cls.ca = (folder / "broker" / "ca.crt").read_text()
         recording = folder / "signal"
-        subprocess.run([ARGS.build / "make_signal", cls.signal, "3000000", "2", recording], check=True)
+        subprocess.run([ARGS.build / "make_signal", cls.signal, cls.radio, "2", recording], check=True)
         (folder / "data" / "settings.json").write_text(json.dumps(cls.settings))
         # What Home Assistant answers.
         cls.home = folder / "home.json"
         cls.set_home(PASSWORD)
         (folder / "find").write_text(f"#!/bin/sh\nexec cat {cls.home}\n")
         (folder / "find").chmod(0o755)
-        cls.app = App(folder / "data", recording, "--broker-command", folder / "find")
+        cls.folder = folder
+        cls.app = cls.start_app("--broker-command", folder / "find")
         cls.addClassCleanup(cls.app.stop)
-        cls.node = (folder / "data" / "node_id").read_text()
+        node = folder / "data" / "node_id"
+        cls.node = wait_for("the app's ID", 5, lambda: node.exists() and node.read_text())
+
+    @classmethod
+    def start_app(cls, *options):
+        return App(cls.folder / "data", "--replay", cls.folder / "signal", *options)
 
     @classmethod
     def set_home(cls, password):
@@ -209,8 +217,10 @@ class America(Case):
         self.assertEqual(self.app.post("/api/config", b"{"), "Not valid JSON")
         self.assertEqual(self.app.request("/api/config", b" " * 100000)[0], 413)
         self.assertEqual(self.app.post("/api/config", {"gain": 99}), "Gain must be between 0 and 21")
+        self.assertEqual(self.app.post("/api/config", {"receiver": "other"}), "Radio must be auto, airspy or rtlsdr")
         self.assertEqual(self.app.post("/api/config", {"base_topic": "a/#"}), "MQTT topics must not be empty or contain spaces, +, # or $")
         self.assertEqual(self.app.get("/api/config")["gain"], 18)
+        self.assertEqual(self.app.get("/api/config")["receiver"], "auto")
 
     def test_4_chunked_request(self):
         """This is how the requests may come from Home Assistant."""
@@ -233,6 +243,8 @@ class America(Case):
         receiver = wait_for("the statistics", 15, lambda: (r := self.app.get("/api/status")["receiver"])["rate_percent"] and r)
         self.assertTrue(receiver["streaming"])
         self.assertAlmostEqual(receiver["rate_percent"], 100, delta=5)
+        self.assertAlmostEqual(receiver["rate_msps"], 6, delta=0.3)
+        self.assertEqual(receiver["bandwidth"], 3000000)
 
     def test_6_home_assistant(self):
         wait_for("the connection", 15, lambda: self.app.get("/api/status")["mqtt_connected"])
@@ -366,6 +378,99 @@ class Europe(Case):
         meters = self.app.get("/api/config")["meters"]
         self.assertEqual([m["key_set"] for m in meters], [False, True])
         self.assertFalse(any("key" in m for m in meters))
+
+
+class WithRtlSdr:
+    """The same signals, but from an RTL-SDR. See fake_rtlsdr.c."""
+    radio = "rtlsdr"
+
+    @classmethod
+    def start_app(cls, *options):
+        cls.is_now("fine")
+        return App(cls.folder / "data", *options, environment={"FAKE_RTLSDR": str(cls.folder), "LD_LIBRARY_PATH": str(ARGS.build / "fake")})
+
+    @classmethod
+    def is_now(cls, state):
+        (cls.folder / "new").write_text(state)
+        (cls.folder / "new").rename(cls.folder / "state")
+
+    def calls(self):
+        return (self.folder / "calls").read_text().split("\n")
+
+    def receiver(self):
+        return self.app.get("/api/status")["receiver"]
+
+    def wait_state(self, state, seconds=10):
+        wait_for(state, seconds, lambda: self.receiver()["state"] == state)
+
+
+class RtlSdr(WithRtlSdr, Case):
+    settings = {"receiver": "rtlsdr", "orion": True}
+
+    def test_1_hears_meters(self):
+        want = {("SCM", 12345678): 4452670, ("SCM+", 87001234): 73120, ("IDM", 55512345): 1029384, ("R900", 1550000001): 946730, ("ORION", 7654321): 45100}
+        wait_for("all meters", 15, lambda: want.keys() <= self.app.heard().keys())
+        heard = self.app.heard()
+        self.assertEqual({k: heard[k]["raw"] for k in want}, want)
+        receiver = wait_for("the statistics", 15, lambda: (r := self.receiver())["rate_percent"] and r)
+        self.assertEqual((receiver["state"], receiver["device"], receiver["firmware"], receiver["bandwidth"]), ("Receiving", "RTL-SDR", "RTLSDRBlog Blog V3, R820T", 2400000))
+        self.assertAlmostEqual(receiver["rate_percent"], 100, delta=5)
+        self.assertAlmostEqual(receiver["rate_msps"], 2.4, delta=0.12)
+        self.assertEqual(receiver["clip_percent"], 0)
+
+    def test_2_settings(self):
+        for wanted in ("set_sample_rate 2400000", "set_tuner_gain_mode 1", "set_agc_mode 0", "set_center_freq 912600000", "set_tuner_gain 434", "set_bias_tee 0"):
+            self.assertIn(wanted, self.calls())
+        self.assertIsNone(self.app.post("/api/config", {"gain": 21, "freq_hz": 915500000, "bias_tee": True}))
+        wait_for("the new settings", 5, lambda: {"set_center_freq 915500000", "set_tuner_gain 496", "set_bias_tee 1"} <= set(self.calls()))
+        self.assertIsNone(self.app.post("/api/config", {"gain": 0}))
+        wait_for("the lowest gain", 5, lambda: "set_tuner_gain 0" in self.calls())
+        self.assertIsNone(self.app.post("/api/config", {"gain": 18, "freq_hz": 912600000, "bias_tee": False}))
+        self.assertEqual(self.calls().count("open"), 1, "it kept receiving")
+
+    def test_3_tuning(self):
+        """With the default settings for the Airspy, the steps would be too far apart."""
+        self.assertIsNone(self.app.post("/api/tune", {}))
+        tuning = self.app.get("/api/status")["tuning"]
+        self.assertGreater(tuning["left_s"], 50 * 60)
+        self.assertIsNone(self.app.post("/api/tune", {"stop": True}))
+
+    def test_4_trouble(self):
+        self.is_now("absent")
+        self.wait_state("Waiting for RTL-SDR")
+        self.assertFalse(self.receiver()["streaming"])
+        self.is_now("hangs")
+        self.wait_state("RTL-SDR is not responding; unplug it and plug it in again", 15)
+        self.app.stop()
+        self.is_now("busy")
+        self.app.start()
+        self.wait_state("Another app is using the RTL-SDR")
+        self.app.stop()
+        self.is_now("kept by Linux")
+        self.app.start()
+        self.wait_state("Another app is using the RTL-SDR")
+        self.app.stop()
+        self.is_now("absent")
+        self.app.start()
+        self.wait_state("Waiting for RTL-SDR")
+        self.is_now("fine")
+        self.wait_state("Receiving")
+        self.is_now("silent")
+        self.wait_state("RTL-SDR stopped sending; restarting")
+        self.is_now("fine")
+        self.wait_state("Receiving")
+        wait_for("a meter", 10, lambda: self.app.heard())
+        self.assertGreaterEqual(self.receiver()["restarts"], 1)
+
+    def test_5_stop(self):
+        start = time.monotonic()
+        self.assertEqual(self.app.stop(), 0)
+        self.assertLess(time.monotonic() - start, 5)
+        self.assertEqual(self.calls()[-2:], ["close", ""])
+
+
+class RtlSdrEurope(WithRtlSdr, Europe):
+    settings = {"receiver": "rtlsdr", "region": "europe"}
 
 
 if __name__ == "__main__":

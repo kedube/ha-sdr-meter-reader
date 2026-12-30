@@ -3,14 +3,14 @@
 # SDR Meter Reader for Home Assistant
 
 Many utility meters broadcast their reading by radio. This Home Assistant app turns an
-Airspy Mini on a USB port of your Raspberry Pi into a receiver for them, and makes your
-electric, gas, water and heat meters devices in Home Assistant.
+Airspy Mini or an RTL-SDR on a USB port of your Raspberry Pi into a receiver for them, and
+makes your electric, gas, water and heat meters devices in Home Assistant.
 
 It is the [ESP32 SDR Meter Reader](https://github.com/kedube/esp32-sdr-meter) without the
 ESP32: the same decoders, the same page and the same sensors, on the computer that you
 already have.
 
-- **Nothing to wire up.** Plug in the Airspy. It only listens, and needs no cloud service
+- **Nothing to wire up.** Plug in the radio. It only listens, and needs no cloud service
   or account with your utility.
 - **Finds your meter by its reading.** Type the number your meter shows, and the page picks
   it out of all the meters it hears.
@@ -21,14 +21,18 @@ already have.
 
 > **Status: new, testers wanted.** The decoders are those of the ESP32 firmware, which has
 > read real meters. The app around them has only been tested with a simulated Airspy and
-> made-up radio signals so far, not with a real one on a Raspberry Pi. If you try it, please
+> RTL-SDR so far, not with real ones on a Raspberry Pi. If you try it, please
 > [tell how it went](https://github.com/kedube/ha-sdr-meter-reader/issues), also if it works.
 > The meters and readings in the picture above are made up.
 
 ## What you need
 
 - Home Assistant OS on a 64-bit computer, such as a Raspberry Pi 4 or 5 or a mini PC
-- An Airspy Mini (an Airspy R2 should work, too)
+- One of these radios:
+  - An Airspy Mini (an Airspy R2 should work, too). It hears 6 MHz at a time, and so more of the
+    messages of meters that change their frequency all the time, as most in North America do.
+  - An RTL-SDR Blog V3 (others with an R820T, R820T2 or R860 tuner, and the V4, should work,
+    too). It costs much less and hears 2.4 MHz at a time.
 - An antenna for about 915 MHz, or 868 MHz in Europe
 - The app **Mosquitto broker**, or another MQTT broker
 
@@ -40,7 +44,7 @@ already have.
    the **⋮** menu, and add `https://github.com/kedube/ha-sdr-meter-reader`.
 2. Install **SDR Meter Reader** and start it. Home Assistant builds it on your computer,
    which can take several minutes on a Raspberry Pi.
-3. Plug in the Airspy with its antenna, and open **Meters** in the sidebar.
+3. Plug in the radio with its antenna, and open **Meters** in the sidebar.
 
 The [documentation](sdr_meter_reader/DOCS.md) has the rest: finding your meters, moving over
 from the ESP32, reception and problems.

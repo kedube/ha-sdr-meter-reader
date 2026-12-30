@@ -378,8 +378,10 @@ input,select,textarea,.period select{font-size:16px}button,.button{min-height:44
       <p class="small" id="gain-hint" role="status"></p>
       <div class="grid">
         <label>Center frequency (MHz) <input name="freq" type="number" step="0.001" min="24" max="1750" required></label>
-        <label>Bandwidth <select name="iq_rate"><option value="3000000">3 MHz</option><option value="6000000">6 MHz</option></select></label>
+        <label>Radio <select name="receiver"><option value="auto">Automatic</option><option value="airspy">Airspy</option><option value="rtlsdr">RTL-SDR</option></select></label>
+        <label id="bandwidth-line">Bandwidth <select name="iq_rate"><option value="3000000">3 MHz</option><option value="6000000">6 MHz</option></select></label>
       </div>
+      <p class="small dim" id="radio-hint" style="margin-top:8px"></p>
       <label class="check" style="margin-top:16px"><input name="bias_tee" type="checkbox">Power an external amplifier (bias tee)</label>
     </details>
   </div>
@@ -932,7 +934,7 @@ $("alert").onclick = () => showAlerts(alerted());
 $("leaks-close").onclick = () => $("leaks").close();
 $("leaks").onclick = e => { if (e.target === $("leaks")) $("leaks").close(); }; // beside it
 
-// Finding the Airspy and logging in to the broker take a moment.
+// Finding the radio and logging in to the broker take a moment.
 const starting = () => status.uptime_s < 30 && (!status.receiver.streaming || !status.mqtt_connected);
 
 /* What the user should do something about, most important first. */
@@ -941,7 +943,7 @@ function findProblems() {
   const s = status, r = s.receiver, list = [];
   const add = (text, tab, group) => list.push({ text, tab, group });
   if (!r.streaming) {
-    add(r.state === "Waiting for Airspy" ? "The radio is not connected. Plug the Airspy into a USB port of the computer that Home Assistant runs on." : r.state + ".");
+    add(r.state.startsWith("Waiting for") ? `The radio is not connected. Plug ${{ airspy: "the Airspy", rtlsdr: "the RTL-SDR" }[cfg.receiver] || "an Airspy or RTL-SDR"} into a USB port of the computer that Home Assistant runs on.` : r.state + ".");
   } else {
     if (r.clip_percent > 0.5 && !tuning()) add("The radio signal is too strong. Lower the gain.", "radio", "g-gain");
   }
@@ -970,7 +972,7 @@ function drawStatus() {
   }
   const r = s.receiver;
   const steps = [
-    ["Plug in the Airspy, with its antenna", r.streaming],
+    ["Plug in the radio, with its antenna", r.streaming],
     ["Add your meters", cfg.meters.length, "meters"],
     ["Connect to Home Assistant", s.mqtt_connected, "settings", "g-mqtt"],
   ];
@@ -1043,7 +1045,7 @@ function drawSystem() {
     ...(r.streaming && { Samples: `${r.rate_percent}% received`, Signal: `${minus(r.level_dbfs)} dBFS, ${r.clip_percent}% clipping` }),
     "Meters heard": status.heard.length,
     Packets: `${total.toLocaleString()} (${Object.entries(r.messages).map(([k, v]) => `${k}\u00a0${v.toLocaleString()}`).join(", ")})`,
-    Airspy: r.firmware || "–",
+    [r.device || "Device"]: r.firmware || "–",
     "Home Assistant": status.mqtt_connected ? ["Connected" + (q && q.connected_s >= 60 ? " for " + running(q.connected_s) : ""), "ok"] : ["Not connected" + (status.mqtt_problem && ". " + status.mqtt_problem), "warn"],
     ...(q && { "MQTT broker": q.broker + (cfg.mqtt_uri ? "" : ", automatic"), Encryption: q.tls ? `TLS, checked with ${q.own_certificate ? "your own" : "a public"} certificate` : "None" }),
   }));
@@ -1064,6 +1066,7 @@ function showGain() {
 function drawGain() {
   const r = status && status.receiver;
   showGain();
+  showRadio();
   if (!r || !r.streaming || tuning()) return say("gain-hint", "", "small");
   r.clip_percent > 0.5 ? say("gain-hint", `Too strong right now (${r.clip_percent}% distorted). Lower the gain.`, "small warn")
     : say("gain-hint", `Signal is fine right now (${r.clip_percent}% distorted).`, "small ok");
@@ -1145,7 +1148,7 @@ const minutes = s => s < 90 ? "1 minute" : Math.round(s / 60) + " minutes";
 function drawTuning() {
   const t = status.tuning, on = tuning(), tries = t ? t.tries : [];
   $("tune-what").textContent = europe() ? "Listens with different gains" : "Listens on different frequencies and gains";
-  $("tune-time").textContent = europe() ? "about half an hour" : cfg.iq_rate > 3e6 ? "about 40 minutes" : "about an hour";
+  $("tune-time").textContent = europe() ? "about half an hour" : (status.receiver.bandwidth || cfg.iq_rate) > 3e6 ? "about 40 minutes" : "about an hour";
   $("tune").textContent = on ? "Stop" : t ? "Start again" : "Start";
   $("tune").disabled = !on && (!status.receiver.streaming || dirty());
   $("tune-bar").hidden = !on;
@@ -1209,9 +1212,17 @@ function drawRegion() {
   if ($("cap-type").options.length !== types.length + 1) $("cap-type").replaceChildren($("cap-type").options[0], ...types.map(t => el("option", { textContent: t })));
 }
 
+/* An RTL-SDR has only one bandwidth. */
+const RTLSDR_MHZ = 2.4;
+const rtlsdr = () => f.receiver.value === "rtlsdr" || (f.receiver.value === "auto" && status !== null && status.receiver.device === "RTL-SDR");
+function showRadio() {
+  $("bandwidth-line").hidden = rtlsdr();
+  $("radio-hint").textContent = (f.receiver.value === "auto" ? "Automatic uses an Airspy if there is one, otherwise an RTL-SDR. " : "") + (rtlsdr() ? `The bandwidth of an RTL-SDR is ${RTLSDR_MHZ} MHz.` : "");
+}
+
 /* What the choice in the form means. */
 function showRegion() {
-  const there = f.region.value === "europe", mhz = Number(f.freq.value), reach = f.iq_rate.value / 1e6 * 0.45;
+  const there = f.region.value === "europe", mhz = Number(f.freq.value), reach = (rtlsdr() ? RTLSDR_MHZ : f.iq_rate.value / 1e6) * 0.45;
   $("region-hint").textContent = (there ? "Wireless M-Bus on 868.95 MHz, which most European meters use that send their readings by radio. " : "SCM, SCM+, IDM and R900, around 912 MHz. ")
     + (f.region.value !== cfg.region ? "Save to listen to these meters." : "");
   $("orion-line").hidden = there;
@@ -1411,9 +1422,9 @@ $("cap-save").onclick = async () => {
         signals.push({ time: new Date(Date.now() - (cap.now - s.t)).toISOString(), ms: s.ms, snr_db: s.snr_db, pulse_us: Math.round(pulse(bins) * 10) / 10, envelope: btoa(text) });
       } catch (e) { if (!e.shown) throw e; /* a stronger one took its place */ }
     }
-    const { region, orion, freq_hz, iq_rate, gain, bias_tee } = cfg, { firmware, level_dbfs, clip_percent, rate_percent } = status.receiver;
+    const { region, orion, freq_hz, gain, bias_tee } = cfg, { device, firmware, bandwidth, level_dbfs, clip_percent, rate_percent } = status.receiver;
     const head = { type: "sdr-meter-reader capture", version: status.version, saved: new Date().toISOString(),
-      radio: { region, orion, freq_hz, iq_rate, gain, bias_tee, airspy: firmware, level_dbfs, clip_percent, rate_percent },
+      radio: { region, orion, freq_hz, bandwidth, gain, bias_tee, device, firmware, level_dbfs, clip_percent, rate_percent },
       seconds: Math.round((cap.to - cap.from) / 1000), read: cap.read, damaged: cap.damaged, unknown: cap.unknown, others: cap.others, envelope_rate: 1e6 / BIN_US };
     // One packet on each line, for reading it in an editor.
     const lines = rows => rows.length ? "[\n" + rows.map(r => JSON.stringify(r)).join(",\n") + "\n]" : "[]";
@@ -1599,7 +1610,7 @@ for (const k of ["mqtt_uri", "mqtt_user", "mqtt_pass", "mqtt_ca"]) f[k].addEvent
 /* ----------------------------------------------------------------- saving */
 
 function collect() {
-  const body = { freq_hz: Math.round(f.freq.value * 1e6), iq_rate: Number(f.iq_rate.value), gain: Number(f.gain.value),
+  const body = { freq_hz: Math.round(f.freq.value * 1e6), receiver: f.receiver.value, iq_rate: Number(f.iq_rate.value), gain: Number(f.gain.value),
     bias_tee: f.bias_tee.checked, region: f.region.value, orion: f.orion.checked, mqtt_raw: f.mqtt_raw.checked, meters: [...$("my-meters").children].map(b => b.value()),
     mqtt_uri: broker(), mqtt_user: another() ? f.mqtt_user.value.trim() : "" };
   for (const k of ["ha_prefix", "base_topic"]) body[k] = f[k].value.trim();
@@ -1609,10 +1620,11 @@ function collect() {
   return body;
 }
 const dirty = () => cfg !== null && JSON.stringify(collect()) !== original;
-const needsRestart = b => ["mqtt_uri", "mqtt_user", "ha_prefix", "base_topic", "iq_rate", "region", "orion"].some(k => b[k] !== cfg[k]) || "mqtt_pass" in b || "mqtt_ca" in b;
+const needsRestart = b => ["mqtt_uri", "mqtt_user", "ha_prefix", "base_topic", "receiver", "iq_rate", "region", "orion"].some(k => b[k] !== cfg[k]) || "mqtt_pass" in b || "mqtt_ca" in b;
 
 function changed() {
   showBroker();
+  showRadio();
   showRegion();
   $("meters-empty").hidden = $("my-meters").children.length > 0;
   for (const box of $("my-meters").children) box.place();
@@ -1761,7 +1773,7 @@ $("restore-file").onchange = async () => {
 /* ---------------------------------------------------------------- loading */
 
 function put(values) {
-  for (const k of ["mqtt_uri", "mqtt_user", "mqtt_ca", "ha_prefix", "base_topic", "region", "iq_rate", "gain"]) f[k].value = values[k];
+  for (const k of ["mqtt_uri", "mqtt_user", "mqtt_ca", "ha_prefix", "base_topic", "region", "receiver", "iq_rate", "gain"]) f[k].value = values[k];
   f.mqtt_pass.value = "";
   f.broker.value = values.mqtt_uri ? "own" : "auto";
   f.freq.value = values.freq_hz / 1e6;

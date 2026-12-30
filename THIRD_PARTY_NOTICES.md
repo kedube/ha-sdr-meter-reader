@@ -46,6 +46,13 @@ protocols. The packet layouts were documented by the
 [rtl_433](https://github.com/merbanan/rtl_433) projects. Neither project's code
 is included.
 
+## librtlsdr and the GPL
+
+The app uses [librtlsdr](https://osmocom.org/projects/rtl-sdr/wiki) for RTL-SDR radios. Its code is
+not in this repository, but the built program is linked with it. This code stays under
+Apache-2.0. Whoever passes on the built program or the container image has to follow the
+GNU GPL for the program as a whole, in version 3, as version 2 does not go together with Apache-2.0.
+
 ## Container image
 
 The image that Home Assistant builds also contains these, each under its own license and as Alpine
@@ -54,6 +61,7 @@ Linux packages them:
 | Library | License |
 | --- | --- |
 | [libusb](https://libusb.info) | LGPL-2.1-or-later |
+| [librtlsdr](https://osmocom.org/projects/rtl-sdr/wiki) | GPL-2.0-or-later |
 | [libmosquitto](https://mosquitto.org) | EPL-2.0 or EDL-1.0 |
 | [GNU libmicrohttpd](https://www.gnu.org/software/libmicrohttpd/) | LGPL-2.1-or-later |
 | [cJSON](https://github.com/DaveGamble/cJSON) | MIT |

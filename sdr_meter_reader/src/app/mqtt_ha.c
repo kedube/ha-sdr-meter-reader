@@ -208,7 +208,7 @@ static cJSON *reader_device(void)
     cJSON *dev = cJSON_CreateObject();
     cJSON_AddStringToObject(dev, "identifiers", s_node);
     cJSON_AddStringToObject(dev, "name", READER_NAME);
-    cJSON_AddStringToObject(dev, "model", "Home Assistant app + Airspy");
+    cJSON_AddStringToObject(dev, "model", "Home Assistant app");
     cJSON_AddStringToObject(dev, "sw_version", APP_VERSION);
     return dev;
 }

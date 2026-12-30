@@ -4,7 +4,7 @@
 
 1. Install and start the app **Mosquitto broker**, if you have no MQTT broker yet. Home
    Assistant then finds it under **Settings → Devices & services**: add **MQTT** there.
-2. Plug the Airspy with its antenna into a USB port. See [Where to plug it in](#where-to-plug-it-in).
+2. Plug the Airspy or RTL-SDR with its antenna into a USB port. See [Where to plug it in](#where-to-plug-it-in).
 3. Start this app and open **Meters** in the sidebar. **Readings** lists what is left to do.
 4. Under **Meters**, type what your meter shows right now, and press **Add**. The page finds the
    meters whose reading fits, and sets the decimal point. Searching by ID works too, but the
@@ -30,11 +30,27 @@ An electric meter may appear twice, as SCM and IDM, with different scales. Add o
 
 - **Use a USB extension cable** of a meter or so. A Raspberry Pi and USB 3 devices disturb radio
   reception nearby, and meters are heard best at a window, away from metal.
-- **Mind the power.** The Airspy may draw up to 500 mA. A Raspberry Pi 5 gives all its USB
+- **Mind the power.** An Airspy may draw up to 500 mA, an RTL-SDR about 300 mA. A Raspberry Pi 5 gives all its USB
   devices together only 600 mA unless it has a 5 A supply. If you also have an SSD or a Zigbee
   stick there, use the 5 A supply or a USB hub with its own.
 - It needs USB 2.0 high speed. On a Raspberry Pi 3, the USB ports share their capacity with
-  Ethernet. Use 3 MHz bandwidth there (**Radio**, **Gain and frequency**).
+  Ethernet. Use 3 MHz bandwidth for an Airspy there (**Radio**, **Gain and frequency**).
+
+## Airspy or RTL-SDR
+
+The app finds either by itself when it starts. If both are there, it uses the Airspy. To change
+that, choose the **Radio** under **Radio**, **Gain and frequency**.
+
+- **If another app uses an RTL-SDR**, such as rtl_433 for sensors, and you have an Airspy for this
+  one, choose **Airspy**. This app then never touches the RTL-SDR.
+- **With two RTL-SDRs**, the app takes the first one that is free. You cannot choose which yet.
+  Start the other app first.
+- **An RTL-SDR hears 2.4 MHz at a time**, an Airspy up to 6 MHz. Most meters in North America change
+  their frequency with every message, so an RTL-SDR hears fewer of them. As they send often, that
+  is still enough for a fresh reading if the signal is good. **Automatic tuning** finds the
+  best part of the band.
+- **Bias tee**: *Power an external amplifier* also works with the RTL-SDR Blog V3. Leave it off
+  unless you have an amplifier that needs it, as it puts 4.5 V on the antenna socket.
 
 ## Coming from the ESP32
 
@@ -87,11 +103,11 @@ The page says what is wrong under **Readings**. The app's **Log** tab has more.
 
 | What you see | What to do |
 | --- | --- |
-| *Waiting for Airspy* | Try another port or cable. **Settings → System → Hardware** lists all USB devices: look for `1d50` and `60a1`. |
-| *Another app is using the Airspy* | Only one program can. Stop the other one. |
-| *Airspy is not responding* | Unplug it and plug it in again. If this happens often, the power supply may be too weak. |
+| *Waiting for a radio*, *for Airspy* or *for RTL-SDR* | Try another port or cable. **Settings → System → Hardware** lists all USB devices: look for `1d50` and `60a1` (Airspy), or `0bda` and `2838` (RTL-SDR). If it is there, see which **Radio** is chosen under **Radio**, **Gain and frequency**. |
+| *Another app is using the Airspy* or *the RTL-SDR* | Only one program can. Stop the other one, such as rtl_433. |
+| *Airspy* or *RTL-SDR is not responding* | Unplug it and plug it in again. If this happens often, the power supply may be too weak. |
 | *Airspy did not connect at USB high speed* | Use another cable or port. |
-| *Only …% of the radio signal arrives* | The computer is too busy. Choose 3 MHz bandwidth under **Radio**, **Gain and frequency**. |
+| *Only …% of the radio signal arrives* | The computer is too busy. With an Airspy, choose 3 MHz bandwidth under **Radio**, **Gain and frequency**. |
 | *Home Assistant has no MQTT broker yet* | Install and start the app **Mosquitto broker**. This app finds it within a minute. |
 | Your meter is not in the list | Wait 15 minutes, and try the antenna near the meter. If it does not show up, record what the radio hears under **Radio**, **Packet capture**, and [report it](https://github.com/kedube/ha-sdr-meter-reader/issues). |
 

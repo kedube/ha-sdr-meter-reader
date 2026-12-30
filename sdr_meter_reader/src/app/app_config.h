@@ -22,6 +22,8 @@ typedef struct {
     uint8_t key[WMBUS_KEY_SIZE];
 } meter_config_t;
 
+typedef enum { RECEIVER_AUTO, RECEIVER_AIRSPY, RECEIVER_RTLSDR, RECEIVER_COUNT } receiver_t;
+
 typedef struct {
     char mqtt_uri[128]; /* empty for the broker that Home Assistant tells */
     char mqtt_user[64];
@@ -31,8 +33,9 @@ typedef struct {
     bool mqtt_raw;      /* M-Bus: also send the messages of the user's meters as they are */
     region_t region;    /* whose meters to listen to */
     bool orion;         /* also to Badger ORION ones */
+    receiver_t receiver; /* which radio to use */
     uint32_t freq_hz;
-    uint32_t iq_rate;
+    uint32_t iq_rate;   /* bandwidth of the Airspy; an RTL-SDR has only one */
     uint8_t gain;
     bool bias_tee;
     int meter_count;

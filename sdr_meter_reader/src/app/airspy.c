@@ -1,7 +1,9 @@
 /*
  * SPDX-License-Identifier: Apache-2.0
  *
- * Airspy Mini / R2 on a USB port of the computer, by way of libusb.
+ * The radio: an Airspy Mini / R2 on a USB port of the computer, by way of libusb, and what
+ * it shares with an RTL-SDR, which rtlsdr.c takes care of. That is all from the samples on,
+ * and looking for either of them.
  *
  * One thread takes what the Airspy sends out of the USB buffers and decodes it. Another
  * one only passes finished buffers on, so that the first one can be late by as much as
@@ -35,8 +37,10 @@
 #include "freertos/task.h"
 #include "orion_rx.h"
 #include "quiet.h"
+#include "receiver.h"
+#include "rtlsdr.h"
 
-static const char *TAG = "airspy";
+static const char *TAG = "radio";
 
 #define AIRSPY_VID 0x1D50
 #define AIRSPY_PID 0x60A1
@@ -60,7 +64,7 @@ enum {
 };
 
 /* "Linearity" presets: raise gain where it causes the least intermodulation. */
-static const uint8_t GAINS[22][3] = { /* LNA, mixer, VGA */
+static const uint8_t GAINS[RECEIVER_GAIN_MAX + 1][3] = { /* LNA, mixer, VGA */
     { 0, 0, 4 },  { 0, 0, 5 },  { 0, 1, 6 },  { 0, 1, 7 },   { 0, 1, 8 },   { 0, 1, 9 },
     { 0, 2, 10 }, { 1, 2, 10 }, { 3, 0, 10 }, { 5, 0, 10 },  { 6, 1, 10 },  { 8, 0, 10 },
     { 9, 0, 10 }, { 8, 5, 10 }, { 9, 6, 10 }, { 9, 6, 11 },  { 10, 7, 11 }, { 12, 8, 11 },
@@ -76,18 +80,11 @@ static const uint8_t GAINS[22][3] = { /* LNA, mixer, VGA */
 #define XFER_MIN 8
 #define CTRL_TIMEOUT_MS 1000
 #define STATS_PERIOD_US 10000000
-#define SEARCH_MS 2000       /* how often to look for an Airspy */
+#define SEARCH_MS 2000       /* how often to look for a radio */
 #define USELESS_MS 30000     /* the same after trying in vain */
 #define REBOOT_MS 5000       /* it is back after less */
 #define UNRESPONSIVE 3       /* attempts in a row, after which the user is asked to help */
 #define STOP_TIMEOUT_MS 5000
-
-typedef enum {
-    RESULT_AGAIN,   /* start over */
-    RESULT_ABSENT,  /* no Airspy is there */
-    RESULT_FAILED,  /* it did not get as far as receiving */
-    RESULT_USELESS, /* trying again would not help before something changes */
-} result_t;
 
 static pthread_mutex_t s_tuning = PTHREAD_MUTEX_INITIALIZER; /* for the three settings of tune() */
 static app_config_t s_cfg;
@@ -104,21 +101,23 @@ static QueueHandle_t s_done;       /* struct libusb_transfer * */
 static atomic_bool s_stop;         /* the program is about to end */
 static atomic_bool s_retune;       /* the settings changed */
 static SemaphoreHandle_t s_wake, s_stopped;
+static bool s_is_rtlsdr;           /* what the latest session() was about */
 
 static void *s_decoder_mem;
 static amr_decoder_t *s_decoder;      /* one of these two, depending on the region */
 static wmbus_radio_t *s_mbus;
+static uint32_t s_adc_rate, s_device_rate;
 static amr_message_cb_t s_on_message;
 static wmbus_frame_cb_t s_on_frame;
 static const amr_monitor_t *_Atomic s_monitor; /* what is wanted */
 static const amr_monitor_t *s_monitoring;      /* what the decoder has */
 
 static pthread_mutex_t s_status_lock = PTHREAD_MUTEX_INITIALIZER;
-static airspy_status_t s_status = { .state = "Waiting for Airspy" };
+static airspy_status_t s_status = { .state = "Looking for a radio", .device = "" };
 static int64_t s_received_at;     /* uptime; protected by the same lock */
-static quiet_t s_quiet;           /* kept while the Airspy restarts */
+static quiet_t s_quiet;           /* kept while the radio restarts */
 
-static void set_state(const char *state, bool streaming)
+void receiver_set_state(const char *state, bool streaming)
 {
     pthread_mutex_lock(&s_status_lock);
     const bool news = strcmp(s_status.state, state);
@@ -131,6 +130,19 @@ static void set_state(const char *state, bool streaming)
     if (news) {
         ESP_LOGI(TAG, "%s", state);
     }
+}
+
+void receiver_set_device(const char *name, const char *details)
+{
+    pthread_mutex_lock(&s_status_lock);
+    s_status.device = name;
+    snprintf(s_status.firmware, sizeof(s_status.firmware), "%s", details);
+    pthread_mutex_unlock(&s_status_lock);
+}
+
+bool receiver_stops(void)
+{
+    return s_stop;
 }
 
 int airspy_packet_types(uint8_t out[PACKET_TYPES])
@@ -170,18 +182,40 @@ static bool vendor_set(uint8_t request, uint16_t value)
 
 /* ------------------------------------------------------------ device set-up */
 
+static libusb_device *find_airspy(libusb_device **list, ssize_t count)
+{
+    for (ssize_t i = 0; i < count; i++) {
+        struct libusb_device_descriptor desc;
+        if (!libusb_get_device_descriptor(list[i], &desc) && desc.idVendor == AIRSPY_VID && desc.idProduct == AIRSPY_PID) {
+            return list[i];
+        }
+    }
+    return NULL;
+}
+
+/* Whether there is one, no matter who uses it. */
+static bool airspy_is_there(void)
+{
+    libusb_context *usb;
+    libusb_device **list;
+    if (libusb_init(&usb)) {
+        return false;
+    }
+    const ssize_t count = libusb_get_device_list(usb, &list);
+    const bool there = find_airspy(list, count);
+    if (count >= 0) {
+        libusb_free_device_list(list, 1);
+    }
+    libusb_exit(usb);
+    return there;
+}
+
 /* Finds the first Airspy and gets hold of it. */
 static result_t open_device(void)
 {
     libusb_device **list;
     const ssize_t count = libusb_get_device_list(s_usb, &list);
-    libusb_device *found = NULL;
-    for (ssize_t i = 0; i < count && !found; i++) {
-        struct libusb_device_descriptor desc;
-        if (!libusb_get_device_descriptor(list[i], &desc) && desc.idVendor == AIRSPY_VID && desc.idProduct == AIRSPY_PID) {
-            found = list[i];
-        }
-    }
+    libusb_device *const found = find_airspy(list, count);
     const int speed = found ? libusb_get_device_speed(found) : LIBUSB_SPEED_UNKNOWN;
     const int err = found ? libusb_open(found, &s_dev) : 0;
     if (count >= 0) {
@@ -196,11 +230,11 @@ static result_t open_device(void)
             return RESULT_ABSENT; /* unplugged just now */
         }
         ESP_LOGE(TAG, "opening the Airspy: %s", libusb_error_name(err));
-        set_state("No access to the Airspy's USB port", false);
+        receiver_set_state("No access to the Airspy's USB port", false);
         return RESULT_USELESS;
     }
     if (speed == LIBUSB_SPEED_LOW || speed == LIBUSB_SPEED_FULL) {
-        set_state("Airspy did not connect at USB high speed; try another port or cable", false);
+        receiver_set_state("Airspy did not connect at USB high speed; try another port or cable", false);
         return RESULT_USELESS;
     }
     /* Linux has a driver of its own for the Airspy, which some systems load. It is not
@@ -208,7 +242,7 @@ static result_t open_device(void)
     libusb_detach_kernel_driver(s_dev, 0);
     const int claim = libusb_claim_interface(s_dev, 0);
     if (claim == LIBUSB_ERROR_BUSY) {
-        set_state("Another app is using the Airspy", false);
+        receiver_set_state("Another app is using the Airspy", false);
         return RESULT_USELESS;
     }
     if (claim) {
@@ -273,22 +307,40 @@ static result_t reboot_device(void)
     return gone ? RESULT_ABSENT : RESULT_FAILED;
 }
 
-/* Works while receiving, too. */
-static bool tune(void)
+receiver_tuning_t receiver_tuning(void)
 {
     s_retune = false; /* first, so that a change from now on is not missed */
     pthread_mutex_lock(&s_tuning);
-    uint32_t freq = htole32(s_cfg.freq_hz);
-    const unsigned gain = s_cfg.gain < 22 ? s_cfg.gain : 21;
-    const bool bias_tee = s_cfg.bias_tee;
+    const receiver_tuning_t t = {
+        .freq_hz = s_cfg.freq_hz,
+        .gain = s_cfg.gain < RECEIVER_GAIN_MAX ? s_cfg.gain : RECEIVER_GAIN_MAX,
+        .bias_tee = s_cfg.bias_tee,
+    };
     pthread_mutex_unlock(&s_tuning);
-    const uint8_t *g = GAINS[gain];
-    ESP_LOGI(TAG, "%.3f MHz, gain %u (LNA %u, mixer %u, VGA %u)", le32toh(freq) / 1e6, gain, g[0], g[1], g[2]);
+    return t;
+}
+
+bool receiver_retuned(void)
+{
+    if (!s_retune) {
+        return false;
+    }
+    s_quiet = (quiet_t) { 0 }; /* other meters may be heard now */
+    return true;
+}
+
+/* Works while receiving, too. */
+static bool tune(void)
+{
+    const receiver_tuning_t t = receiver_tuning();
+    uint32_t freq = htole32(t.freq_hz);
+    const uint8_t *g = GAINS[t.gain];
+    ESP_LOGI(TAG, "%.3f MHz, gain %u (LNA %u, mixer %u, VGA %u)", t.freq_hz / 1e6, t.gain, g[0], g[1], g[2]);
     return vendor_out(REQ_SET_FREQ, 0, 0, &freq, 4) &&
            vendor_set(REQ_SET_LNA_AGC, 0) && vendor_set(REQ_SET_MIXER_AGC, 0) &&
            vendor_set(REQ_SET_LNA_GAIN, g[0]) && vendor_set(REQ_SET_MIXER_GAIN, g[1]) &&
            vendor_set(REQ_SET_VGA_GAIN, g[2]) &&
-           vendor_out(REQ_GPIO_WRITE, bias_tee, GPIO_BIAS_TEE, NULL, 0);
+           vendor_out(REQ_GPIO_WRITE, t.bias_tee, GPIO_BIAS_TEE, NULL, 0);
 }
 
 void airspy_retune(const app_config_t *cfg)
@@ -308,13 +360,24 @@ void airspy_monitor(const amr_monitor_t *monitor)
     s_monitor = monitor;
 }
 
-/* Everything that was received before is forgotten. */
-static bool start_decoder(bool packed)
+uint32_t airspy_tuning_bandwidth(void)
 {
-    const uint32_t adc_rate = s_cfg.iq_rate * 2;
-    const amr_format_t format = packed ? AMR_FORMAT_PACKED12 : AMR_FORMAT_U16;
+    /* Tries for 3 MHz are 1.5 MHz apart. That also suits an RTL-SDR, which hears 2.4 MHz. */
+    pthread_mutex_lock(&s_status_lock);
+    const uint32_t bandwidth = s_status.bandwidth;
+    pthread_mutex_unlock(&s_status_lock);
+    return bandwidth > 3000000 ? bandwidth : 3000000;
+}
+
+bool receiver_start_decoder(uint32_t adc_rate, amr_format_t format, uint32_t device_rate)
+{
+    s_adc_rate = adc_rate;
+    s_device_rate = device_rate;
+    pthread_mutex_lock(&s_status_lock);
+    s_status.bandwidth = s_is_rtlsdr ? RTLSDR_BANDWIDTH : s_cfg.iq_rate;
+    pthread_mutex_unlock(&s_status_lock);
     if (s_cfg.region == REGION_EUROPE) {
-        s_mbus = wmbus_radio_init(s_decoder_mem, adc_rate, packed, s_on_frame, NULL);
+        s_mbus = wmbus_radio_init(s_decoder_mem, adc_rate, format == AMR_FORMAT_PACKED12, s_on_frame, NULL);
         return s_mbus;
     }
     s_decoder = amr_decoder_init(s_decoder_mem, adc_rate, format, s_on_message, NULL);
@@ -334,10 +397,8 @@ static result_t configure(void)
     char version[64] = "";
     if (vendor_in(REQ_VERSION_STRING, 0, version, sizeof(version) - 1) > 0) {
         ESP_LOGI(TAG, "firmware: %s", version);
-        pthread_mutex_lock(&s_status_lock);
-        memcpy(s_status.firmware, version, sizeof(version));
-        pthread_mutex_unlock(&s_status_lock);
     }
+    receiver_set_device("Airspy", version);
 
     /* The device lists its sample rates; they are selected by position. */
     uint32_t rates[16] = { 0 }, count = 0;
@@ -355,7 +416,7 @@ static result_t configure(void)
         }
     }
     if (index < 0) {
-        set_state("This Airspy does not offer the selected bandwidth", false);
+        receiver_set_state("This Airspy does not offer the selected bandwidth", false);
         return RESULT_USELESS;
     }
 
@@ -364,11 +425,12 @@ static result_t configure(void)
     const bool packed = ok && vendor_set(REQ_SET_PACKING, 1);
     ok = ok && vendor_set(REQ_SET_SAMPLERATE, (uint16_t)index) && tune();
     if (!ok) {
-        set_state("Airspy did not accept its settings", false);
+        receiver_set_state("Airspy did not accept its settings", false);
         return RESULT_FAILED;
     }
     ESP_LOGI(TAG, "%.0f MHz wide, %s samples", s_cfg.iq_rate / 1e6, packed ? "packed" : "16-bit");
-    return start_decoder(packed) ? RESULT_AGAIN : RESULT_FAILED;
+    const uint32_t adc_rate = s_cfg.iq_rate * 2;
+    return receiver_start_decoder(adc_rate, packed ? AMR_FORMAT_PACKED12 : AMR_FORMAT_U16, adc_rate) ? RESULT_AGAIN : RESULT_FAILED;
 }
 
 /* ------------------------------------------------------------------ decoding */
@@ -436,16 +498,7 @@ static void log_stats(const radio_stats_t *stats, float msps, float load)
              stats->clip_percent, load, text);
 }
 
-/* What stream() and replay() count from start to end. */
-typedef struct {
-    int64_t start, busy, logged;
-    uint64_t samples;
-    uint32_t packets;
-    bool measured;
-} period_t;
-
-/* Decodes, and measures every 10 seconds. Returns false if the radio should start over. */
-static bool take(period_t *p, const void *data, size_t bytes)
+bool receiver_take(period_t *p, const void *data, size_t bytes)
 {
     const int64_t before = esp_timer_get_time();
     decode(data, bytes);
@@ -455,10 +508,12 @@ static bool take(period_t *p, const void *data, size_t bytes)
         return true;
     }
     radio_stats_t stats;
-    const uint32_t adc_rate = s_cfg.iq_rate * 2;
     const uint64_t samples = get_stats(&stats);
+    if (p->inspected) {
+        stats.clip_percent = 100.0f * p->clipped / p->inspected;
+    }
     const float seconds = (now - p->start) / 1e6f;
-    const float rate = (samples - p->samples) / seconds;
+    const float share = (samples - p->samples) / seconds / s_adc_rate, msps = share * s_device_rate / 1e6f;
     const float load = p->busy / seconds / 1e4f;
     uint32_t packets = 0;
     for (int i = 0; i < PACKET_TYPES; i++) {
@@ -469,27 +524,28 @@ static bool take(period_t *p, const void *data, size_t bytes)
     s_received_at = now;
     s_status.silent = quiet_too_long(&s_quiet);
     s_status.decoder = stats;
-    s_status.rate_msps = rate / 1e6f;
-    s_status.rate_percent = 100.0f * rate / adc_rate;
+    s_status.rate_msps = msps;
+    s_status.rate_percent = 100.0f * share;
     s_status.dsp_load = load;
     pthread_mutex_unlock(&s_status_lock);
-    const bool lossy = p->measured && rate < 0.98f * adc_rate;
+    const bool lossy = p->measured && share < 0.98f;
     if (lossy) {
-        ESP_LOGW(TAG, "losing samples: %.1f%% received", 100.0f * rate / adc_rate);
+        ESP_LOGW(TAG, "losing samples: %.1f%% received", 100.0f * share);
     }
     /* The page shows this all the time, so the log only has it now and then. */
     if (lossy || !p->measured || now - p->logged >= 15 * 60 * 1000000LL) {
-        log_stats(&stats, rate / 1e6f, load);
+        log_stats(&stats, msps, load);
         p->logged = now;
     }
     p->samples = samples;
     p->packets = packets;
     p->start = now;
     p->busy = 0;
+    p->clipped = p->inspected = 0;
     p->measured = true;
     if (restart) {
         ESP_LOGW(TAG, "no meter heard for %u s", s_quiet.silent_s);
-        set_state("No meters heard any more; restarting", false);
+        receiver_set_state("No meters heard any more; restarting", false);
     }
     return !restart;
 }
@@ -534,7 +590,7 @@ static bool receive(void)
     /* The Airspy's data endpoint only answers while the receiver is on. Reads queued
      * earlier fail and halt the endpoint. */
     if (!vendor_out(REQ_RECEIVER_MODE, 1, 0, NULL, 0)) {
-        set_state("Airspy did not start receiving", false);
+        receiver_set_state("Airspy did not start receiving", false);
         return false;
     }
     for (int i = 0; i < s_xfer_count; i++) {
@@ -543,7 +599,7 @@ static bool receive(void)
                 ESP_LOGW(TAG, "only %d USB buffers: other devices use the rest", i);
                 break;
             }
-            set_state("Could not start USB transfers", false);
+            receiver_set_state("Could not start USB transfers", false);
             return false;
         }
     }
@@ -553,7 +609,7 @@ static bool receive(void)
     while (!s_stop) {
         struct libusb_transfer *t;
         if (!xQueueReceive(s_done, &t, pdMS_TO_TICKS(1000))) {
-            set_state("Airspy stopped sending; restarting", false);
+            receiver_set_state("Airspy stopped sending; restarting", false);
             return received;
         }
         s_in_flight--;
@@ -562,23 +618,20 @@ static bool receive(void)
         }
         if (t->status != LIBUSB_TRANSFER_COMPLETED || t->actual_length != XFER_BYTES) {
             ESP_LOGE(TAG, "USB transfer status %d, %d bytes", t->status, t->actual_length);
-            set_state("USB error; restarting", false);
+            receiver_set_state("USB error; restarting", false);
             return received;
         }
         if (!received) {
             received = true;
-            set_state("Receiving", true);
+            receiver_set_state("Receiving", true);
         }
-        const bool go_on = take(&period, t->buffer, XFER_BYTES);
+        const bool go_on = receiver_take(&period, t->buffer, XFER_BYTES);
         if (!submit(t) || !go_on) {
             return true;
         }
-        if (s_retune) {
-            s_quiet = (quiet_t) { 0 }; /* other meters may be heard now */
-            if (!tune()) {
-                set_state("Airspy did not accept its settings", false);
-                return true;
-            }
+        if (receiver_retuned() && !tune()) {
+            receiver_set_state("Airspy did not accept its settings", false);
+            return true;
         }
     }
     return true;
@@ -611,11 +664,11 @@ static bool stream(void)
 }
 
 /* From finding the Airspy to losing it. */
-static result_t session(void)
+static result_t airspy_session(void)
 {
     if (libusb_init(&s_usb)) {
         s_usb = NULL;
-        set_state("USB is not available", false);
+        receiver_set_state("USB is not available", false);
         return RESULT_USELESS;
     }
     result_t result = open_device();
@@ -637,8 +690,24 @@ static result_t session(void)
     return result;
 }
 
+/* The same for the radio that the user chose. "Automatic" prefers the Airspy, as an RTL-SDR
+ * may also be there for something else. */
+static result_t session(void)
+{
+    s_is_rtlsdr = false;
+    result_t result = s_cfg.receiver == RECEIVER_RTLSDR ? RESULT_ABSENT : airspy_session();
+    if (result == RESULT_ABSENT && s_cfg.receiver != RECEIVER_AIRSPY && !s_stop) {
+        s_is_rtlsdr = true;
+        result = rtlsdr_session();
+    }
+    return result;
+}
+
 static void receive_all(void)
 {
+    static const char *const WAITING[RECEIVER_COUNT] = {
+        [RECEIVER_AUTO] = "Waiting for a radio", [RECEIVER_AIRSPY] = "Waiting for Airspy", [RECEIVER_RTLSDR] = "Waiting for RTL-SDR",
+    };
     int failed = 0;
     while (!s_stop) {
         const result_t result = session();
@@ -647,16 +716,23 @@ static void receive_all(void)
         }
         failed = result == RESULT_FAILED ? failed + 1 : 0;
         if (result == RESULT_ABSENT) {
-            set_state("Waiting for Airspy", false);
+            receiver_set_state(WAITING[s_cfg.receiver], false);
         } else if (failed >= UNRESPONSIVE) {
-            set_state("Airspy is not responding; unplug it and plug it in again", false);
+            receiver_set_state(s_is_rtlsdr ? "RTL-SDR is not responding; unplug it and plug it in again"
+                                           : "Airspy is not responding; unplug it and plug it in again", false);
         }
         if (result == RESULT_AGAIN) {
             pthread_mutex_lock(&s_status_lock);
             s_status.restarts++;
             pthread_mutex_unlock(&s_status_lock);
         }
-        rest(result == RESULT_USELESS || failed >= UNRESPONSIVE ? USELESS_MS : SEARCH_MS);
+        const int wait = result == RESULT_USELESS || failed >= UNRESPONSIVE ? USELESS_MS : SEARCH_MS;
+        const bool airspy_helps = s_is_rtlsdr && s_cfg.receiver == RECEIVER_AUTO;
+        for (int waited = 0; waited < wait && rest(SEARCH_MS); waited += SEARCH_MS) {
+            if (airspy_helps && airspy_is_there()) {
+                break;
+            }
+        }
     }
 }
 
@@ -665,11 +741,12 @@ static void replay(void)
 {
     FILE *f = fopen(s_replay, "rb");
     uint8_t *data = malloc(XFER_BYTES);
-    if (!f || !data || !start_decoder(true)) {
+    const uint32_t adc_rate = s_cfg.iq_rate * 2;
+    if (!f || !data || !receiver_start_decoder(adc_rate, AMR_FORMAT_PACKED12, adc_rate)) {
         ESP_LOGE(TAG, "%s: %s", s_replay, strerror(errno));
-        set_state("The recording cannot be played", false);
+        receiver_set_state("The recording cannot be played", false);
     } else {
-        set_state("Receiving", true);
+        receiver_set_state("Receiving", true);
         period_t period = { .start = esp_timer_get_time() };
         const int64_t start = period.start;
         for (uint64_t bytes = 0; !s_stop;) {
@@ -677,9 +754,9 @@ static void replay(void)
             if (n < XFER_BYTES) {
                 rewind(f);
             }
-            take(&period, data, n / 12 * 12);
+            receiver_take(&period, data, n / 12 * 12);
             bytes += n;
-            const int64_t due = start + (int64_t)(bytes / 1.5 / (s_cfg.iq_rate * 2) * 1e6);
+            const int64_t due = start + (int64_t)(bytes / 1.5 / adc_rate * 1e6);
             const int64_t early = due - esp_timer_get_time();
             if (!n || early > 1000) {
                 rest(n ? (int)(early / 1000) : 1000);
@@ -701,7 +778,7 @@ static void sdr_task(void *arg)
         receive_all();
     }
     if (s_stop) {
-        set_state("Stopped", false);
+        receiver_set_state("Stopped", false);
     }
     xSemaphoreGive(s_stopped);
 }

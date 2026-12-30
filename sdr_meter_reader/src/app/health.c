@@ -8,7 +8,7 @@
 #include "airspy.h"
 #include "meters.h"
 
-#define IDLE_S 300 /* reconnecting the Airspy takes less */
+#define IDLE_S 300 /* reconnecting the radio takes less */
 #define TOO_FEW 95 /* percent of the samples */
 #define SIZE 2048
 
@@ -43,11 +43,11 @@ char *health_details(void)
         add_line(text, "The radio is not receiving. %s.", radio.state);
     } else if (radio.silent) {
         add_line(text, "The radio does not hear any meters now. Check the antenna. If that does not help, unplug the "
-                 "Airspy and plug it in again.");
+                 "%s and plug it in again.", radio.device);
     } else {
         if (radio.streaming && radio.rate_percent > 0 && radio.rate_percent < TOO_FEW) {
-            add_line(text, "Only %.0f%% of the radio signal arrives, because the computer or its USB ports are too busy. "
-                     "Choose 3 MHz bandwidth under Radio, Gain and frequency.", radio.rate_percent);
+            add_line(text, "Only %.0f%% of the radio signal arrives, because the computer or its USB ports are too busy.%s",
+                     radio.rate_percent, radio.bandwidth > 3000000 ? " Choose 3 MHz bandwidth under Radio, Gain and frequency." : "");
         }
         const int count = meters_silent(silent);
         for (int i = 0; i < count; i++) {
