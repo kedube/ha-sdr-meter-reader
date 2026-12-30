@@ -1,5 +1,5 @@
 name: SDR Meter Reader
-version: "0.01"
+version: "0.02"
 slug: sdr_meter_reader
 description: Reads electric, gas, water and heat meters by radio, with an Airspy Mini or RTL-SDR on a USB port.
 url: https://github.com/kedube/ha-sdr-meter-reader

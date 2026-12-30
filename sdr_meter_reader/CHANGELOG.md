@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.02
 
 - Works with an RTL-SDR, too, such as the RTL-SDR Blog V3. The app finds it by itself. If there is
   also an Airspy, it uses that one, unless you choose otherwise under **Radio**, **Gain and
