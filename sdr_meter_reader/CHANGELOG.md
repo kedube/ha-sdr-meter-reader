@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.04
 
 - The page is complete as soon as it appears. Before, it came up empty and showed the meters a
   moment later, which took a second or two on some systems.
