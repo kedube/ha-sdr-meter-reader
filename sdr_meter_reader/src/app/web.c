@@ -24,9 +24,12 @@
 static const char *TAG = "web";
 /* All settings and a certificate. In JSON, a line break takes two characters. */
 #define MAX_BODY (16384 + 2 * MAX_CERTIFICATE)
+/* The data that the page shows first goes behind this. */
+#define FIRST_DATA "<script type=\"application/json\" id=\"first\">"
 
 static app_config_t *s_cfg;
-static char *s_page;      /* the web page */
+static char *s_page;      /* the web page, up to and with FIRST_DATA */
+static char *s_page_rest; /* and after it */
 static char s_policy[1024]; /* what it may do */
 
 esp_err_t web_send_json(httpd_req_t *req, cJSON *json)
@@ -43,7 +46,7 @@ esp_err_t web_send_json(httpd_req_t *req, cJSON *json)
     return err;
 }
 
-static esp_err_t get_config(httpd_req_t *req)
+static cJSON *config_json(void)
 {
     app_config_lock();
     cJSON *o = app_config_to_json(s_cfg, false);
@@ -51,7 +54,12 @@ static esp_err_t get_config(httpd_req_t *req)
     char *ca = app_config_load_ca();
     cJSON_AddStringToObject(o, "mqtt_ca", ca ? ca : ""); /* certificates are not secret */
     free(ca);
-    return web_send_json(req, o);
+    return o;
+}
+
+static esp_err_t get_config(httpd_req_t *req)
+{
+    return web_send_json(req, config_json());
 }
 
 static double round_to(double v, double step)
@@ -59,7 +67,7 @@ static double round_to(double v, double step)
     return round(v / step) * step;
 }
 
-static esp_err_t get_status(httpd_req_t *req)
+static cJSON *status_json(void)
 {
     airspy_status_t st;
     airspy_get_status(&st);
@@ -96,7 +104,12 @@ static esp_err_t get_status(httpd_req_t *req)
     cJSON_AddItemToObject(o, "heard", meters_heard_json());
     cJSON_AddItemToObject(o, "tuning", tune_json());
     cJSON_AddBoolToObject(o, "capturing", capture_is_on());
-    return web_send_json(req, o);
+    return o;
+}
+
+static esp_err_t get_status(httpd_req_t *req)
+{
+    return web_send_json(req, status_json());
 }
 
 static esp_err_t get_history(httpd_req_t *req)
@@ -343,12 +356,44 @@ static esp_err_t post_config(httpd_req_t *req)
 
 /* ----------------------------------------------------------------- server */
 
+/* What the page shows first is already in it. Home Assistant shows the page as soon as it has
+ * loaded, and it would be empty until its own requests are answered. */
 static esp_err_t get_index(httpd_req_t *req)
 {
+    cJSON *o = cJSON_CreateObject();
+    cJSON_AddItemToObject(o, "config", config_json());
+    cJSON_AddItemToObject(o, "status", status_json());
+    cJSON_AddItemToObject(o, "history", meters_history_json());
+    char *first = cJSON_PrintUnformatted(o);
+    cJSON_Delete(o);
+    size_t tags = 0;
+    for (const char *at = first; at && (at = strchr(at, '<')); at++) {
+        tags++;
+    }
+    const size_t len = strlen(s_page), rest = strlen(s_page_rest);
+    char *page = first ? malloc(len + strlen(first) + 5 * tags + rest + 1) : NULL;
+    if (!page) {
+        free(first);
+        return httpd_resp_send_500(req);
+    }
+    memcpy(page, s_page, len);
+    char *to = page + len;
+    for (const char *from = first; *from; from++) {
+        if (*from == '<') { /* the name of a meter cannot end the script */
+            memcpy(to, "\\u003c", 6);
+            to += 6;
+        } else {
+            *to++ = *from;
+        }
+    }
+    memcpy(to, s_page_rest, rest + 1);
+    free(first);
     httpd_resp_set_type(req, "text/html; charset=utf-8");
-    httpd_resp_set_hdr(req, "Cache-Control", "no-cache");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
     httpd_resp_set_hdr(req, "Content-Security-Policy", s_policy);
-    return httpd_resp_sendstr(req, s_page);
+    const esp_err_t err = httpd_resp_sendstr(req, page);
+    free(page);
+    return err;
 }
 
 typedef struct {
@@ -431,6 +476,11 @@ esp_err_t web_start(app_config_t *cfg, const char *page, uint16_t port, const ch
 {
     s_cfg = cfg;
     s_page = load_page(page);
-    ESP_RETURN_ON_FALSE(s_page && make_policy(), ESP_FAIL, TAG, "%s cannot be used", page);
+    char *first = s_page && make_policy() ? strstr(s_page, FIRST_DATA) : NULL;
+    ESP_RETURN_ON_FALSE(first, ESP_FAIL, TAG, "%s cannot be used", page);
+    first += strlen(FIRST_DATA);
+    s_page_rest = strdup(first);
+    *first = 0;
+    ESP_RETURN_ON_FALSE(s_page_rest, ESP_ERR_NO_MEM, TAG, "no memory for the page");
     return httpd_serve(port, allowed, MAX_BODY, serve);
 }

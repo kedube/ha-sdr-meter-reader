@@ -507,6 +507,7 @@ input,select,textarea,.period select{font-size:16px}button,.button{min-height:44
   <h2 id="busy-title"></h2><p id="busy-text" role="status"></p>
   <progress id="busy-bar"></progress><button type="button" id="busy-reload" hidden>Reload the page</button>
 </div></div>
+<script type="application/json" id="first"></script>
 <script>
 const $ = id => document.getElementById(id);
 const form = $("form"), f = form.elements;
@@ -683,12 +684,15 @@ function signalBars(level) {
 
 const HOUR = 3600000;
 let past = null; // what the meters showed at the end of each quarter of an hour
+const slotNow = () => Math.floor(Date.now() / (past.slot_s * 1000));
 async function loadHistory() {
-  const slot = () => Math.floor(Date.now() / (past.slot_s * 1000));
-  if (past && past.slot === slot() && Date.now() - past.at < 60000) return;
-  past = await (await api("api/history")).json();
+  if (past && past.slot === slotNow() && Date.now() - past.at < 60000) return;
+  keepHistory(await (await api("api/history")).json());
+}
+function keepHistory(history) {
+  past = history;
   past.at = Date.now();
-  past.slot = slot();
+  past.slot = slotNow();
 }
 
 /* Use per hour on the clock, oldest first. null: before the app started. */
@@ -1802,6 +1806,17 @@ async function load() {
   fill();
 }
 
+function drawReadings() {
+  drawCards();
+  if (!$("heard").contains(document.activeElement)) drawHeard(); // keeps the focus
+  for (const box of $("my-meters").children) box.refresh();
+}
+function drawRest() {
+  drawStatus();
+  if (cap.from === undefined) watchCapture();
+  if (!rate) watchPackets();
+}
+
 let refreshing = false, tuned = false;
 async function refresh() {
   if (refreshing || !$("busy").hidden) return;
@@ -1813,18 +1828,27 @@ async function refresh() {
     if (tuned && !tuning() && !dirty()) await load(); // it may have changed the settings
     tuned = tuning();
     await loadHistory();
-    drawCards();
-    if (!$("heard").contains(document.activeElement)) drawHeard(); // keeps the focus
-    for (const box of $("my-meters").children) box.refresh();
+    drawReadings();
   } catch (e) { reachable = false; }
   refreshing = false;
-  drawStatus();
-  if (cap.from === undefined) watchCapture();
-  if (!rate) watchPackets();
+  drawRest();
+}
+
+/* The app puts what it knows into the page, so there is something to see at once. */
+function start() {
+  const first = JSON.parse($("first").textContent || "null");
+  if (!first) return refresh(); // a test may send the page as it is
+  cfg = first.config;
+  fill();
+  status = first.status;
+  tuned = tuning();
+  keepHistory(first.history);
+  drawReadings();
+  drawRest();
 }
 
 openTab(currentTab());
-refresh().then(showGoal);
+start();
 setInterval(() => { if (!document.hidden) refresh(); }, 5000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
 </script>

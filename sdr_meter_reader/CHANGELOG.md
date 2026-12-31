@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- The page is complete as soon as it appears. Before, it came up empty and showed the meters a
+  moment later, which took a second or two on some systems.
+
 ## 0.03
 
 - Works with the RTL-SDR Blog V4L, too. Version 0.02 finds it, but hears no meters with it.

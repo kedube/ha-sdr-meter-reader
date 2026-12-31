@@ -192,10 +192,21 @@ class America(Case):
         {"protocol": "R900", "id": 1550000001, "name": "Water", "kind": "water", "unit": "gal", "scale": 0.1, "bcd": False},
     ]
 
+    def first_data(self, page):
+        """What the page shows first, and the page without it."""
+        start = page.index(b'id="first">') + 11
+        end = page.index(b"</script>", start)
+        return json.loads(page[start:end]), page[:start] + page[end:]
+
     def test_1_page(self):
         status, headers, page = self.app.request("/")
         self.assertEqual(status, 200)
-        self.assertEqual(page, pathlib.Path(ARGS.page).read_bytes())
+        self.assertEqual(headers["Cache-Control"], "no-store")
+        first, rest = self.first_data(page)
+        self.assertEqual(rest, pathlib.Path(ARGS.page).read_bytes())
+        self.assertEqual(first["config"], self.app.get("/api/config"))
+        self.assertEqual(first["status"].keys(), self.app.get("/api/status").keys())
+        self.assertEqual(first["history"].keys(), self.app.get("/api/history").keys())
         self.assertIn("frame-ancestors 'self'", headers["Content-Security-Policy"])
         self.assertEqual(headers["Content-Security-Policy"].count("'sha256-"), page.count(b"<script>"))
         self.assertNotRegex(page.decode(), r"""["'`(]/api/""", "Home Assistant shows the page in a folder")
@@ -270,6 +281,13 @@ class America(Case):
         self.assertIsNone(self.app.post("/api/config", {"meters": self.METERS[:1]}))
         for topic in ("homeassistant/sensor/%s/r900_1550000001/config" % self.node, water["state_topic"]):
             wait_for(topic + " is removed", 5, lambda: self.broker.last(topic) == "")
+
+        tricky = "</script><script>x"
+        self.assertIsNone(self.app.post("/api/config", {"meters": [{**self.METERS[0], "name": tricky}]}))
+        first, rest = self.first_data(self.app.request("/")[2])
+        self.assertEqual(first["config"]["meters"][0]["name"], tricky)
+        self.assertEqual(rest, pathlib.Path(ARGS.page).read_bytes())
+        self.assertIsNone(self.app.post("/api/config", {"meters": self.METERS[:1]}))
 
     def test_7_broker_test(self):
         test = lambda uri, user=USER, password=PASSWORD, **more: self.app.post("/api/mqtt/test", {"mqtt_uri": uri, "mqtt_user": user, "mqtt_pass": password, **more})
